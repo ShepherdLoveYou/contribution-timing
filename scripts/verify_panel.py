@@ -53,7 +53,9 @@ def build_report(panel_dir: Path, universe: dict[str, tuple[str, str]]) -> pd.Da
                 "error": "",
             })
         except Exception as exc:
-            rows.append(_empty_row(symbol, "invalid", f"{type(exc).__name__}: {exc}"))
+            row = _empty_row(symbol, "invalid", f"{type(exc).__name__}: {exc}")
+            row["bytes"] = path.stat().st_size  # the file exists; record what it weighs
+            rows.append(row)
     return pd.DataFrame(rows, columns=COLUMNS)
 
 
@@ -78,7 +80,7 @@ def main(argv: list[str] | None = None) -> int:
 
     ok = int((df["status"] == "ok").sum())
     print(f"{ok}/{len(df)} ok -> {out}")
-    return 0
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":
