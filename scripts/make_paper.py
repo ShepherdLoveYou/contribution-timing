@@ -37,6 +37,8 @@ THRESHOLD = 0.20
 REPS = 2000  # placebo draws per series, from the pre-specified design
 
 TABLE_COLS = {
+    "t0_fetch": ["symbol", "status", "first", "last", "rows", "bytes", "error"],
+    "t0_cleaning": ["symbol", "kept", "reason"],
     "t1_series": ["symbol", "market", "years", "p", "corr", "cv_a", "cv_u", "improvement", "flag"],
     "t2_factors": ["symbol", "p", "corr", "cv_a", "cv_u", "improvement", "predicted", "residual", "convention"],
     "t2b_dividend": ["symbol", "convention", "corr", "improvement"],
@@ -61,7 +63,16 @@ FIGURE_TITLES = {
     "f4": "Market case panel (identical specification)",
 }
 
-DATA = {name: pd.read_csv(TABLES / f"{name}.csv") for name in list(TABLE_COLS) + ["s1_drift"]}
+# verify_panel.py writes the fetch audit to the canonical results tree, not to
+# the CT_OUT product directory, so the audit is read from there in both tiers.
+FETCH_REPORT = ROOT / "results" / "tables" / "t0_fetch.csv"
+
+DATA = {name: pd.read_csv(FETCH_REPORT if name == "t0_fetch" else TABLES / f"{name}.csv")
+        for name in list(TABLE_COLS) + ["s1_drift"]}
+
+# Regional aggregates in the Tier-2 universe; every other non-"US-" key is a
+# national market and every "US-" key is a US sector or industry exposure.
+REGIONAL_MARKETS = {"EAFE", "EM", "EU", "LATAM", "PACIFIC"}
 
 
 def fmt(x) -> str:
@@ -94,6 +105,34 @@ def csvstat(table: str, col: str, stat: str) -> str:
     if stat == "maxabs":
         return fmt(s.abs().max())
     return fmt(getattr(s, stat)())
+
+
+def cell_value(table: str, symbol: str, col: str) -> str:
+    """Formatted value for one row, or ``n/a`` when the row or column is absent."""
+    df = DATA[table]
+    if "symbol" not in df.columns or col not in df.columns:
+        return "n/a"
+    row = df.loc[df["symbol"].astype(str) == symbol, col]
+    if row.empty:
+        return "n/a"
+    return fmt(row.iloc[0])
+
+
+def count_rows(table: str, col: str, value: str) -> str:
+    """Integer count of rows whose column equals a literal value."""
+    df = DATA[table]
+    if col not in df.columns:
+        return "0"
+    return str(int((df[col].astype(str).str.strip() == value.strip()).sum()))
+
+
+def market_count(kind: str) -> str:
+    """Distinct market keys, split into national, regional and US sector keys."""
+    markets = set(DATA["t1_series"]["market"].astype(str))
+    sector = {m for m in markets if m.startswith("US-")}
+    regional = {m for m in markets if m in REGIONAL_MARKETS}
+    national = markets - sector - regional
+    return str(len({"national": national, "regional": regional, "sector": sector}[kind]))
 
 
 def vr_stats() -> tuple[str, str]:
@@ -166,6 +205,9 @@ RESOLVER = {
     "vr:coef": lambda: COEF,
     "vr:tstat": lambda: TSTAT,
     "vr:r2": lambda: "n/a" if COEF == "n/a" else fmt(np.nan),
+    "markets:national": lambda: market_count("national"),
+    "markets:regional": lambda: market_count("regional"),
+    "markets:sector": lambda: market_count("sector"),
 }
 
 
@@ -177,6 +219,12 @@ def resolve(token: str) -> str:
         return csvstat(parts[1], "", parts[2])
     if parts[0] == "csvstat" and len(parts) == 4:
         return csvstat(parts[1], parts[2], parts[3])
+    if parts[0] == "cell" and len(parts) == 4:
+        return cell_value(parts[1], parts[2], parts[3])
+    if parts[0] == "count" and len(parts) == 4:
+        return count_rows(parts[1], parts[2], parts[3])
+    if parts[0] == "nunique" and len(parts) == 3:
+        return str(int(DATA[parts[1]][parts[2]].nunique()))
     if parts[0] == "drift" and len(parts) == 3:
         return drift_value("drift", parts[1], parts[2])
     if parts[0] == "drift2" and len(parts) == 3:
