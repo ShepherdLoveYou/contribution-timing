@@ -1,0 +1,94 @@
+"""Data loaders.
+
+Tier 1 is public and redistributable: Shiller's monthly S&P 500 and FRED's
+3-month T-bill. Tier 2 is EODHD and needs the user's own token; the vendor
+licence forbids shipping the panel, so the fetcher writes to a git-ignored
+directory instead.
+
+Return convention: ``Panel.price`` is price-only for every series. The
+dividend-adjusted close, where the vendor supplies one, goes in
+``Panel.adj_price`` and is used only by the robustness sub-table.
+"""
+
+from __future__ import annotations
+
+import glob
+import json
+import os
+
+import numpy as np
+import pandas as pd
+
+from .types import Panel
+
+SHILLER_PATH = "data/shiller_sp500_monthly.csv"
+DTB3_PATH = "data/dtb3.csv"
+EODHD_DIR = "data/eodhd"
+
+
+def load_shiller(path: str = SHILLER_PATH) -> Panel:
+    """Monthly S&P 500 price, 1871 to present.
+
+    Rows with a blank price are dropped, never filled. Shiller's series has no
+    missing months, but the loader must not invent one if a future vintage
+    does.
+    """
+    df = pd.read_csv(path)
+    df = df[["Date", "SP500"]].copy()
+    df["SP500"] = pd.to_numeric(df["SP500"], errors="coerce")
+    df = df.dropna(subset=["SP500"])
+    df = df[df["SP500"] > 0]
+    df = df.drop_duplicates(subset=["Date"]).sort_values("Date")
+
+    return Panel(
+        symbol="GSPC",
+        dates=tuple(df["Date"].tolist()),
+        price=df["SP500"].to_numpy(dtype=float),
+        adj_price=None,
+        market="US",
+        kind="index",
+    )
+
+
+def load_eodhd_dir(path: str = EODHD_DIR) -> dict[str, Panel]:
+    """Read the JSON files written by ``scripts/fetch_eodhd.py``."""
+    out: dict[str, Panel] = {}
+    for fn in sorted(glob.glob(os.path.join(path, "*.json"))):
+        with open(fn, encoding="utf-8") as fh:
+            raw = json.load(fh)
+        dates = tuple(raw["dates"])
+        price = np.asarray(raw["close"], dtype=float)
+        adj = raw.get("adjusted_close")
+        out[raw["symbol"]] = Panel(
+            symbol=raw["symbol"],
+            dates=dates,
+            price=price,
+            adj_price=np.asarray(adj, dtype=float) if adj else None,
+            market=raw.get("market", raw["symbol"]),
+            kind=raw.get("kind", "etf"),
+        )
+    return out
+
+
+def load_tier1() -> dict[str, Panel]:
+    """Everything reproducible without a paid data subscription."""
+    return {"GSPC": load_shiller()}
+
+
+def cash_rate(dates: tuple[str, ...], path: str = DTB3_PATH) -> np.ndarray:
+    """Annualised cash return, as-of aligned to ``dates``, in decimal.
+
+    FRED publishes DTB3 as an annual percentage; this returns a decimal. Dates
+    before the series starts get 0.0 — the funding table is restricted to the
+    post-1954 window for exactly that reason, and the paper says so.
+    """
+    df = pd.read_csv(path)
+    df.columns = ["date", "rate"]
+    df["date"] = pd.to_datetime(df["date"])
+    df["rate"] = pd.to_numeric(df["rate"], errors="coerce")
+    df = df.dropna(subset=["rate"]).sort_values("date")
+
+    s = df.set_index("date")["rate"] / 100.0
+    target = pd.to_datetime(list(dates))
+    aligned = s.reindex(target, method="ffill")
+    return aligned.fillna(0.0).clip(lower=0.0).to_numpy(dtype=float)
