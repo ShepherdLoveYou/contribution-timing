@@ -44,6 +44,14 @@ requests; `pytest` and `reportlab` are in the `dev` extra.
 | 1 | Shiller monthly S&P 500 (1871–) and FRED `DTB3`, both shipped | P1/C1/P2 checks, S1–S5, F1–F3, the S&P 500 row of T1 | Every cross-market table (T1 full section, T2–T7, F4) |
 | 2 | EODHD prices fetched by the user with `EODHD_TOKEN` | T1–T7, F1–F4, the full cross-section | Nothing below Tier 1 is excluded; licence forbids redistribution of the panel |
 
+The Tier-2 universe lists 72 symbols and all 72 returned a valid history;
+cleaning keeps 54 and drops 18 (16 duplicate listings of a market already
+represented by a longer series, 2 extreme-ratio failures). The fetch report
+`results/tier2/tables/t0_fetch.csv` records the status, date range, row count
+and byte size of every symbol, and the cleaning table `t0_cleaning.csv`
+records every drop with its reason. Those CSVs are committed, so the panel
+composition is auditable without a token.
+
 The vendor licence forbids redistribution, so Tier-2 prices are fetched rather
 than shipped. See `data/README.md` for sources, the price-only convention and
 the known bad series.
@@ -52,22 +60,28 @@ the known bad series.
 
 ```bash
 CT_TIER=1 python scripts/run_all.py          # public data only
-CT_TIER=1 python scripts/make_paper_assets.py  # LaTeX table fragments
-CT_TIER=1 python scripts/make_paper.py          # paper/main.pdf
 
 EODHD_TOKEN=xxxx python scripts/fetch_eodhd.py
 CT_TIER=2 python scripts/run_all.py          # full universe
+
+python scripts/make_paper_assets.py          # LaTeX fragments from results/tier2
+python scripts/make_paper.py                 # release paper/main.pdf from results/tier2
 ```
 
-`run_all.py` writes `results/tables/*.csv`, `results/figures/*.pdf` and
-`results/run_manifest.json` (git SHA, seed and dependency versions). Tier-1
-output is byte-identical across repeated runs, including the figures; the
-manifest records the commit that produced it. The P2 validation CSVs are
-`results/tables/p2_validation.csv` (Tier 1) and
-`results/tables/p2_validation_tier2.csv` (Tier 2). `tests/test_reproduce.py`
-checks that a fresh run matches the committed tables; `tests/test_paper.py`
-checks that every manuscript token resolves and that the PDF build is
-deterministic. Full walkthrough: `docs/replication.md`.
+The manuscript is a Tier-2 artifact: `make_paper.py` and `make_paper_assets.py`
+read `results/tier2/` by default, because the Tier-1 tree holds a one-row
+panel that cannot support the cross-section the text reports. Set `CT_OUT` to
+point at a different results tree.
+
+`run_all.py` writes `tables/*.csv` and `figures/*` under the selected tree
+(`results/` for Tier 1, `results/tier2/` for Tier 2), plus a
+`run_manifest.json` (git SHA, seed and dependency versions). Tier-1 output is
+byte-identical across repeated runs, including the figures; the manifest
+records the commit that produced it. There is one P2 validation table per
+tree, `p2_validation.csv`. `tests/test_reproduce.py` checks that a fresh run
+matches the committed tables; `tests/test_paper.py` checks that every
+manuscript token resolves and that the PDF build is deterministic. Full
+walkthrough: `docs/replication.md`; SSRN form fields: `docs/submission.md`.
 
 ## Citation
 
@@ -75,7 +89,7 @@ deterministic. Full walkthrough: `docs/replication.md`.
 @software{jiang2026contributiontiming,
   author = {Jiang, Mac},
   title = {Why Studies Disagree About Buying the Dip: A Decomposition of Contribution-Timing Rules},
-  version = {0.1.0},
+  version = {0.2.0},
   date-released = {2026-12-02},
   license = {MIT},
   url = {https://github.com/ShepherdLoveYou/contribution-timing}
@@ -114,9 +128,16 @@ bug that produced a wrong number, the discarded series and the coverage limit.
    but **cannot** reproduce the cross-market evidence: there is only one
    public long-history series in the prescribed convention. The design note
    originally promised "every table from Tier 1 alone"; that promise is
-   withdrawn. The cached Tier-2 snapshot used for this draft covers fewer
-   series than the full universe, and the pre-registered KOSPI and Nikkei
-   counterexamples are not in it. No prices were fabricated to fill the gap.
+   withdrawn.
+
+5. **The rate-limit claim (corrected in v0.2.0).** v0.1.0 stated that the
+   Tier-2 panel held three series because the EODHD API was rate-limited.
+   That was false: the HTTP 429 came from the model API, carried a request id
+   and suggested switching models, and was misattributed to EODHD. The
+   universe was then fetched in full — 72 symbols requested, 72 returned,
+   54 kept, 18 dropped by cleaning — and the cross-section recomputed. The
+   paper's Appendix C and `CHANGELOG.md` record the correction; no release
+   document repeats the old account.
 
 ## Licence
 

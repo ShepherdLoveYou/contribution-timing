@@ -31,18 +31,25 @@ cannot ship with the repository. `ct.data.load_eodhd_dir()` reads whatever
 `fetch_eodhd.py` wrote; the file format is documented in that script's
 docstring.
 
+The panel composition is auditable from the committed CSVs even though the
+prices are not shipped. The universe lists 72 symbols and all 72 returned a
+valid history; cleaning keeps 54 and drops 18. `results/tier2/tables/t0_fetch.csv`
+records each symbol's status, first and last date, row count and byte size;
+`results/tier2/tables/t0_cleaning.csv` records every keep and drop with its
+reason. No series was backfilled, interpolated or fabricated.
+
 ## Known data problems
 
 These are the reason `ct.cleaning` exists. They are recorded here so a reader
-does not have to rediscover them.
+does not have to rediscover them; the authoritative list, including every
+duplicate drop, is `results/tier2/tables/t0_cleaning.csv`.
 
 | Series | Problem | Disposition |
 |---|---|---|
-| `BVSP.INDX` (Brazil) | `min(price)` returned as 0.00 and `max/min` above 10⁹ — vendor artefact compounded by hyperinflation | Dropped by the `nonpositive` and `extreme_ratio` rules |
-| `IYT.US` (transport ETF) | `min` 7.80, `max` 691,436, ratio 88,625 — split adjustment error | Dropped by `extreme_ratio` |
-| `MXX.INDX` (Mexico) | ratio 1,533 across a currency redenomination | Flagged; excluded from the cross-section where the de-dup rule keeps a longer series |
-| `RTL.US` (retail property) | Delisted 2023-09, so its history ends mid-sample | Kept only in the survivorship note, never in the cross-section |
-| `FTSE.INDX`, `SPTSX.INDX` | Vendor returns no usable series | Not in the universe; `EWU.US` and `GSPTSE.INDX` cover the same markets |
+| `BVSP.INDX` (Brazil) | `min(price)` returned as 0.00 and `max/min` above 10⁹ — vendor artefact compounded by hyperinflation | Dropped by the `extreme_ratio` rule |
+| `IYT.US` (transport ETF) | `min` 7.80, `max` 691,436, ratio 88,625 — split adjustment error | Dropped by the `extreme_ratio` rule |
+| `MXX.INDX` (Mexico) | ratio 1,533 across a currency redenomination | Kept, with `hyperinflation_flag` visible in T1 |
+| 16 duplicate listings (`SPY.US`, `QQQ.US`, `DIA.US`, `IWM.US`, `DJI.INDX`, `IXIC.INDX`, `EWJ.US`, `EWU.US`, …) | A shorter history of a market already represented by a longer series | Dropped by the `duplicate_market` rule |
 
 ## The cash rate before 1954
 
