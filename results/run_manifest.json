@@ -1,8 +1,8 @@
 {
   "seed": 0,
   "tier": 1,
-  "git_sha": "9cdc6b0ebdc03387398971e970b4912cdead7453",
-  "timestamp_utc": "2026-12-02T06:55:57.520729+00:00",
+  "git_sha": "ff4f79799dc157499924460f695a237d3aef31d8",
+  "timestamp_utc": "2026-12-02T17:57:22.231220+00:00",
   "n_panels_loaded": 1,
   "n_panels_kept": 1,
   "versions": {

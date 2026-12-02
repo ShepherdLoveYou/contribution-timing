@@ -44,16 +44,14 @@ def design_drift_rows() -> pd.DataFrame:
     paper free of hand-typed empirical numbers.
     """
     text = (ROOT / "docs" / "design.md").read_text(encoding="utf-8")
-    corr = re.search(r"Corr\s+([0-9.]+)→([0-9.]+)", text)
-    cvu = re.search(r"CV\(1/P\)\s+([0-9.]+)→([0-9.]+)", text)
+    line = next((ln for ln in text.splitlines() if "Corr" in ln and "→" in ln), "")
+    pairs = re.findall(r"([0-9]+\.[0-9]+)→([0-9]+\.[0-9]+)", line)
     rows = []
-    if corr and cvu:
-        rows.append({"quantity": "corr", "mu_start": 0.0, "mu_end": 0.10,
-                     "start": float(corr.group(1)), "end": float(corr.group(2)),
-                     "source": "docs/design.md"})
-        rows.append({"quantity": "cv_u", "mu_start": 0.0, "mu_end": 0.10,
-                     "start": float(cvu.group(1)), "end": float(cvu.group(2)),
-                     "source": "docs/design.md"})
+    if len(pairs) >= 2:
+        for quantity, pair in zip(("corr", "cv_u"), pairs[:2]):
+            rows.append({"quantity": quantity, "mu_start": 0.0, "mu_end": 0.10,
+                         "start": float(pair[0]), "end": float(pair[1]),
+                         "source": "docs/design.md"})
     s1 = simulate.s1()
     sub = s1[s1["sigma"] == 0.15].sort_values("mu")
     rows.append({"quantity": "corr", "mu_start": 0.0, "mu_end": 0.10,

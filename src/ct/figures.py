@@ -19,7 +19,9 @@ FIGSIZE = (6.5, 4.0)
 
 
 def _save(fig: plt.Figure, path: str) -> None:
-    fig.savefig(path, format="pdf", bbox_inches="tight")
+    # Strip the PDF creation timestamp so repeated runs are byte-identical.
+    fig.savefig(path, format="pdf", bbox_inches="tight",
+                metadata={"CreationDate": None})
     png = path[:-4] + ".png" if path.lower().endswith(".pdf") else path + ".png"
     fig.savefig(png, format="png", dpi=150, bbox_inches="tight")
     plt.close(fig)

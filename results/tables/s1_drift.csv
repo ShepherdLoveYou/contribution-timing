@@ -1,3 +1,5 @@
 quantity,mu_start,mu_end,start,end,source
+corr,0,0.1,0.154,0.068,docs/design.md
+cv_u,0,0.1,0.339,0.865,docs/design.md
 corr,0,0.1,0.145700784953,0.069289306691,S1 reproduction
 cv_u,0,0.1,0.35108139534,0.830660475155,S1 reproduction

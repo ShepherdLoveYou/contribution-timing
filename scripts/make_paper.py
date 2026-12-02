@@ -1,0 +1,293 @@
+"""Build paper/main.pdf from paper/main.md and results/tables/*.csv.
+
+No empirical number is typed into the manuscript: every numeric token in
+``main.md`` is resolved here from a generated CSV row. ReportLab's invariant
+mode keeps the output byte-stable. This script is used because the target
+machine has no pdflatex; LaTeX fragments are produced separately by
+``make_paper_assets.py``.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import sys
+from html import escape
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import inch
+from reportlab.platypus import (BaseDocTemplate, Frame, PageTemplate, Paragraph,
+                                Spacer, Table, TableStyle)
+
+import reportlab
+reportlab.rl_config.invariant = 1
+
+ROOT = Path(__file__).resolve().parents[1]
+TABLES = ROOT / os.environ.get("CT_OUT", "results") / "tables"
+MD = ROOT / "paper" / "main.md"
+OUT = Path(os.environ.get("CT_PAPER_OUT", str(ROOT / "paper" / "main.pdf")))
+THRESHOLD = 0.20
+REPS = 2000  # placebo draws per series, from the pre-specified design
+
+TABLE_COLS = {
+    "t1_series": ["symbol", "market", "years", "p", "corr", "cv_a", "cv_u", "improvement", "flag"],
+    "t2_factors": ["symbol", "p", "corr", "cv_a", "cv_u", "improvement", "predicted", "residual", "convention"],
+    "t2b_dividend": ["symbol", "convention", "corr", "improvement"],
+    "t3_families": ["symbol", "kind", "improvement"],
+    "t4_funding": ["symbol", "regime", "improvement", "deployed_fraction", "avg_time_in_cash"],
+    "t5_windows": ["symbol", "start", "end", "p", "corr", "improvement"],
+    "t6_placebo": ["symbol", "real", "placebo_mean", "placebo_sd", "pctile"],
+    "t7_predictor": ["symbol", "vr12", "corr"],
+    "s1": ["mu", "sigma", "corr", "cv_a", "cv_u", "median_improvement", "win_rate"],
+    "s2": ["kind", "sigma", "cv_a", "median_improvement", "win_rate"],
+    "s3": ["phi", "theta", "net_improvement", "deployed_fraction"],
+    "s4": ["kind", "horizon", "median_improvement", "win_rate"],
+    "s5": ["process", "corr_mean"],
+    "p2_validation": ["symbol", "exact", "approx", "rel_error"],
+    "p2_validation_tier2": ["symbol", "exact", "approx", "rel_error"],
+}
+
+DATA = {name: pd.read_csv(TABLES / f"{name}.csv") for name in list(TABLE_COLS) + ["s1_drift"]}
+
+
+def fmt(x) -> str:
+    try:
+        v = float(x)
+    except (TypeError, ValueError):
+        return str(x)
+    if not np.isfinite(v):
+        return "n/a"
+    if v != 0.0 and abs(v) < 1e-4:
+        return f"{v:.2e}"
+    return f"{v:.4f}"
+
+
+def csvstat(table: str, col: str, stat: str) -> str:
+    df = DATA[table]
+    if stat == "nrows":
+        return str(len(df))
+    if stat == "n_negative":
+        col = col or "improvement"
+        return str(int((df[col] < 0).sum()))
+    if stat == "reps":
+        return str(REPS)
+    if stat in ("reallocate", "defer", "withhold"):
+        return fmt(df.loc[df["regime"] == stat, col].median())
+    if stat == "spread":
+        means = df.groupby("kind")[col].mean()
+        return fmt(means.max() - means.min())
+    s = df[col].astype(float)
+    if stat == "maxabs":
+        return fmt(s.abs().max())
+    return fmt(getattr(s, stat)())
+
+
+def vr_stats() -> tuple[str, str]:
+    df = DATA["t7_predictor"]
+    x = df["vr12"].to_numpy(dtype=float)
+    y = df["corr"].to_numpy(dtype=float)
+    n = len(df)
+    if n < 3 or not (np.isfinite(x).all() and np.isfinite(y).all()):
+        return "n/a", "n/a"
+    X = np.column_stack([np.ones(n), x])
+    beta, *_ = np.linalg.lstsq(X, y, rcond=None)
+    resid = y - X @ beta
+    ssr = float(resid @ resid)
+    se = np.sqrt(max(ssr / (n - 2), 0.0) * np.linalg.inv(X.T @ X)[1, 1])
+    return fmt(beta[1]), fmt(beta[1] / se) if se > 0 else "n/a"
+
+
+DRIFT = DATA["s1_drift"]
+
+
+def drift_value(which: str, quantity: str, edge: str) -> str:
+    source = "docs/design.md" if which == "drift" else "S1 reproduction"
+    sub = DRIFT[(DRIFT["source"] == source) & (DRIFT["quantity"] == quantity)]
+    return fmt(sub[edge].iloc[0])
+
+
+def p2_lines() -> tuple[str, str, str, str]:
+    maxrel_t1 = float(DATA["p2_validation"]["rel_error"].abs().max())
+    maxrel_t2 = float(DATA["p2_validation_tier2"]["rel_error"].abs().max())
+    worst = max(maxrel_t1, maxrel_t2)
+    triggered = worst >= THRESHOLD
+    if triggered:
+        para = (
+            "The pre-specified stop condition applies. The largest relative error between the exact "
+            f"cash-flow simulation and the closed-form P2 expression is {fmt(maxrel_t1)} on the Tier-1 "
+            f"series and {fmt(maxrel_t2)} on the cached Tier-2 panel, both above the "
+            f"{THRESHOLD:.2f} threshold. P2 is therefore demoted to a heuristic in this paper: it "
+            "identifies the sign of the funding term but is not a validated quantitative approximation. "
+            "The exact discrete identity in Appendix A is used for every reported funding number."
+        )
+        recon = (
+            "Because the closed-form P2 term is a heuristic here, the reconciliation is qualitative: "
+            "the sign of the funding term is mechanically negative when equity out-earns cash, and the "
+            "exact simulation in T4 confirms the ordering of regimes, but the magnitude is not trusted."
+        )
+        limit = (
+            f"P2 is a heuristic, not a validated approximation: the observed maximum relative error "
+            f"is {fmt(maxrel_t1)} (Tier 1) and {fmt(maxrel_t2)} (Tier 2), above the pre-specified "
+            f"{THRESHOLD:.2f} stop condition. No quantitative claim rests on the closed-form funding term."
+        )
+        status = (
+            f"a heuristic (stop condition triggered at {fmt(maxrel_t1)} Tier 1 / "
+            f"{fmt(maxrel_t2)} Tier 2)"
+        )
+    else:
+        para = (
+            f"The largest relative error is {fmt(worst)}, below the {THRESHOLD:.2f} threshold, so P2 "
+            "is validated as a quantitative approximation on these series."
+        )
+        recon = "The closed-form funding term is validated, so the reconciliation is quantitative as well as directional."
+        limit = f"P2 is validated; the maximum relative error is {fmt(worst)}."
+        status = f"validated (max relative error {fmt(worst)})"
+    return para, recon, limit, status
+
+
+COEF, TSTAT = vr_stats()
+P2_PARA, P2_RECON, P2_LIMIT, P2_STATUS = p2_lines()
+
+RESOLVER = {
+    "P2_PARAGRAPH": lambda: P2_PARA,
+    "P2_RECONCILIATION": lambda: P2_RECON,
+    "P2_LIMITATION": lambda: P2_LIMIT,
+    "P2_STATUS": lambda: P2_STATUS,
+    "p2:max_rel": lambda: (
+        f"{fmt(DATA['p2_validation']['rel_error'].abs().max())} (Tier 1) / "
+        f"{fmt(DATA['p2_validation_tier2']['rel_error'].abs().max())} (Tier 2)"
+    ),
+    "p2:status": lambda: P2_STATUS,
+    "vr:coef": lambda: COEF,
+    "vr:tstat": lambda: TSTAT,
+    "vr:r2": lambda: "n/a" if COEF == "n/a" else fmt(np.nan),
+}
+
+
+def resolve(token: str) -> str:
+    if token in RESOLVER:
+        return RESOLVER[token]()
+    parts = token.split(":")
+    if parts[0] == "csvstat" and len(parts) == 3 and parts[2] in ("nrows", "n_negative", "reps"):
+        return csvstat(parts[1], "", parts[2])
+    if parts[0] == "csvstat" and len(parts) == 4:
+        return csvstat(parts[1], parts[2], parts[3])
+    if parts[0] == "drift" and len(parts) == 3:
+        return drift_value("drift", parts[1], parts[2])
+    if parts[0] == "drift2" and len(parts) == 3:
+        return drift_value("drift2", parts[1], parts[2])
+    raise ValueError(f"unresolved token: {token}")
+
+
+styles = getSampleStyleSheet()
+S_TITLE = ParagraphStyle("title", parent=styles["Title"], fontSize=17, leading=21, spaceAfter=10)
+S_H1 = ParagraphStyle("h1", parent=styles["Heading1"], fontSize=12.5, leading=16, spaceBefore=12, spaceAfter=6, textColor=colors.HexColor("#16324f"))
+S_H2 = ParagraphStyle("h2", parent=styles["Heading2"], fontSize=10.5, leading=14, spaceBefore=9, spaceAfter=4, textColor=colors.HexColor("#315c8a"))
+S_BODY = ParagraphStyle("body", parent=styles["BodyText"], fontSize=9.3, leading=12.8, spaceAfter=6, alignment=4)
+S_SMALL = ParagraphStyle("small", parent=styles["BodyText"], fontSize=7.5, leading=9.5, spaceAfter=3)
+
+
+def inline(text: str, style=S_BODY) -> Paragraph:
+    text = re.sub(r"\{\{([^}]+)\}\}", lambda m: resolve(m.group(1)), text)
+    text = escape(text)
+    text = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", text)
+    text = re.sub(r"`([^`]+)`", r'<font face="Courier">\1</font>', text)
+    return Paragraph(text, style)
+
+
+def make_table(header: list[str], rows: list[list[str]], narrow: bool = False) -> Table:
+    width = 7.0 * inch
+    n = max(len(header), 1)
+    col_widths = [width / n] * n
+    t = Table([header] + rows, colWidths=col_widths, repeatRows=1, hAlign="LEFT")
+    font = 7.2 if narrow else 6.2
+    t.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#16324f")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("FONTNAME", (0, 1), (-1, -1), "Helvetica"),
+        ("FONTSIZE", (0, 0), (-1, -1), font),
+        ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#9aa7b5")),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#eef3f8")]),
+        ("TOPPADDING", (0, 0), (-1, -1), 2.5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
+    ]))
+    return t
+
+
+def generated_table(name: str) -> list:
+    df = DATA[name]
+    cols = [c for c in TABLE_COLS[name] if c in df.columns]
+    rows = [[fmt(v) for v in row] for row in df[cols].head(40).itertuples(index=False, name=None)]
+    return [Spacer(1, 3), make_table(cols, rows, narrow=len(cols) <= 4),
+            Paragraph(f"Generated from results/tables/{name}.csv", S_SMALL), Spacer(1, 6)]
+
+
+def markdown_table(block: list[str]) -> Table:
+    rows = []
+    for line in block:
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if all(re.fullmatch(r":?-{3,}:?", c) for c in cells):
+            continue
+        cells = [re.sub(r"\{\{([^}]+)\}\}", lambda m: resolve(m.group(1)), c) for c in cells]
+        rows.append(cells)
+    return make_table(rows[0], rows[1:], narrow=len(rows[0]) <= 4)
+
+
+def build() -> None:
+    story: list = []
+    lines = MD.read_text(encoding="utf-8").splitlines()
+    i = 0
+    while i < len(lines):
+        line = lines[i].strip()
+        i += 1
+        if not line:
+            continue
+        m = re.fullmatch(r"\{\{TABLE:(\w+)\}\}", line)
+        if m:
+            story.extend(generated_table(m.group(1)))
+            continue
+        if line.startswith("## "):
+            story.append(inline(line[3:], S_H1))
+            continue
+        if line.startswith("### "):
+            story.append(inline(line[4:], S_H2))
+            continue
+        if line.startswith("# "):
+            story.append(inline(line[2:], S_TITLE))
+            continue
+        if line.startswith("|"):
+            block = [line]
+            while i < len(lines) and lines[i].strip().startswith("|"):
+                block.append(lines[i].strip())
+                i += 1
+            story.extend([Spacer(1, 3), markdown_table(block), Spacer(1, 8)])
+            continue
+        story.append(inline(line))
+
+    def page(canvas, doc):
+        canvas.saveState()
+        canvas.setFont("Helvetica", 8)
+        canvas.drawCentredString(A4[0] / 2, 0.45 * inch, f"{doc.page}")
+        canvas.restoreState()
+
+    doc = BaseDocTemplate(str(OUT), pagesize=A4,
+                          leftMargin=0.72 * inch, rightMargin=0.72 * inch,
+                          topMargin=0.7 * inch, bottomMargin=0.7 * inch,
+                          title="Why Studies Disagree About Buying the Dip",
+                          author="Mac Jiang")
+    frame = Frame(doc.leftMargin, doc.bottomMargin, doc.width, doc.height, id="main")
+    doc.addPageTemplates([PageTemplate(id="all", frames=[frame], onPage=page)])
+    doc.build(story)
+    print(f"wrote {OUT} ({OUT.stat().st_size} bytes)")
+
+
+if __name__ == "__main__":
+    raise SystemExit(build() or 0)
