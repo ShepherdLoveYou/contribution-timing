@@ -5,6 +5,8 @@ from __future__ import annotations
 import importlib.util
 import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pandas as pd
@@ -122,3 +124,37 @@ def test_t1_prints_every_row():
 def test_long_table_is_used():
     from reportlab.platypus import LongTable
     assert isinstance(mp.make_table(["a"], [["1"]]), LongTable)
+
+
+def test_pdf_builds_from_tier2(tmp_path):
+    """The release PDF is a Tier-2 artifact and must be built as one.
+
+    This drives the real entry point in a subprocess so the environment
+    override is exercised end to end: a build that silently fell back to the
+    one-row Tier-1 tree would fail the panel-size and P2 assertions below.
+    """
+    out = tmp_path / "main.pdf"
+    env = {**os.environ, "CT_OUT": "results/tier2", "CT_PAPER_OUT": str(out)}
+    subprocess.run([sys.executable, "scripts/make_paper.py"], check=True,
+                   cwd=ROOT, env=env, timeout=600)
+    assert out.stat().st_size > 40_000
+    reader = PdfReader(str(out))
+    assert sum(len(page.images) for page in reader.pages) >= 4
+    text = " ".join(" ".join((page.extract_text() or "").split())
+                    for page in reader.pages)
+    assert "{{" not in text
+
+    # The manuscript must describe the Tier-2 panel: 54 series, not the single
+    # Tier-1 row, and the P2 sentence must match the CSV status at THRESHOLD.
+    t1 = pd.read_csv(ROOT / "results" / "tier2" / "tables" / "t1_series.csv")
+    assert f"{len(t1)} series" in text
+    p2 = pd.read_csv(ROOT / "results" / "tier2" / "tables" / "p2_validation.csv")
+    worst = float(p2["rel_error"].abs().max())
+    triggered = worst >= mp.THRESHOLD
+    assert ("a heuristic" in text) == triggered
+    # Page footers interleave into the extracted stream, so bind the status
+    # sentence up to the value and check the value separately.
+    sentence = ("P2 is a heuristic (stop condition triggered at" if triggered
+                else "P2 is validated (max relative error")
+    assert sentence in text
+    assert mp.fmt(worst) in text

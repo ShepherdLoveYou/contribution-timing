@@ -118,10 +118,11 @@ bug that produced a wrong number, the discarded series and the coverage limit.
    non-degenerate monthly fraction so the error cannot recur. Appendix B of the
    paper records it.
 
-3. **Discarded series.** `BVSP.INDX` is dropped by the nonpositive and
-   extreme-ratio rules (a vendor artefact compounded by hyperinflation);
-   `IYT.US` is dropped by the extreme-ratio rule (a split-adjustment artefact
-   giving a price ratio of 88,625). They are reported in `data/README.md` and
+3. **Discarded series.** `BVSP.INDX` is dropped by the extreme-ratio rule
+   (a vendor artefact compounded by hyperinflation); `IYT.US` is dropped by
+   the same rule (a split-adjustment artefact giving a price ratio of
+   88,625). `t0_cleaning.csv` records the reason for every drop as
+   `extreme_ratio` for both. They are reported in `data/README.md` and
    Appendix C rather than quietly omitted.
 
 4. **Tier-1 coverage limit.** Tier 1 reproduces the theory and the simulation

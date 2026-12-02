@@ -8,6 +8,7 @@ document may repeat it.
 from __future__ import annotations
 
 import importlib.util
+import re
 from pathlib import Path
 
 import pandas as pd
@@ -19,6 +20,21 @@ def test_submission_has_required_fields():
     t = (ROOT / "docs" / "submission.md").read_text(encoding="utf-8")
     for field in ("Title", "Abstract", "JEL", "G11", "Keywords", "Data availability"):
         assert field in t, field
+
+
+def test_submission_leaves_the_email_for_the_author():
+    # The uploader fills the address; a placeholder or a stale address in the
+    # committed file would be sent to SSRN unnoticed.
+    lines = (ROOT / "docs" / "submission.md").read_text(encoding="utf-8").splitlines()
+    field = [l.strip() for l in lines if l.strip().startswith("Correspondence email:")]
+    assert len(field) == 1, field
+    assert field[0] == "Correspondence email:", field[0]
+
+
+def test_citation_version_matches_the_release():
+    t = (ROOT / "CITATION.cff").read_text(encoding="utf-8")
+    assert re.search(r"^version:\s*0\.2\.0\s*$", t, re.MULTILINE)
+    assert re.search(r"^date-released:\s*2026-12-02\s*$", t, re.MULTILINE)
 
 
 def test_changelog_records_the_correction():

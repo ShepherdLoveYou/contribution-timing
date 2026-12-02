@@ -210,8 +210,8 @@ Daily data use $L=200$ and monthly data use $L=10$; the two are never mixed. An 
 
 **VR(12) predictor.** The pre-specified single-variable regression of Corr on variance ratio produced coefficient {{vr:coef}} and t-statistic {{vr:tstat}}. It is reported as a failed prediction; no alternative predictor was tried.
 
-**P2 approximation.** The exact-versus-approximate comparison in `results/tables/p2_validation.csv` has a maximum relative error of {{p2:max_rel}}. Under the pre-specified threshold, P2 is {{p2:status}}.
+**P2 approximation.** The exact-versus-approximate comparison in `results/tier2/tables/p2_validation.csv` has a maximum relative error of {{p2:max_rel}}. Under the pre-specified threshold, P2 is {{p2:status}}.
 
 **Monthly $L=200$ bug.** Applying the daily moving-average length to monthly data zeroed the SPY trigger fraction and produced a spuriously large gain. Fixed by making the length a function of frequency and adding a unit test on the monthly fraction.
 
-**Discarded series.** BVSP is dropped by the nonpositive/extreme-ratio rules; IYT is dropped by the extreme-ratio rule after a split-adjustment artefact. They are reported here rather than quietly omitted.
+**Discarded series.** BVSP is dropped by the extreme-ratio rule (a vendor artefact compounded by hyperinflation); IYT is dropped by the same rule after a split-adjustment artefact. `t0_cleaning.csv` records `extreme_ratio` as the reason for both. They are reported here rather than quietly omitted.
