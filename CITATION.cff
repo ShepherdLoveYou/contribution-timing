@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use this software or the associated working paper, please cite it."
+title: "Why Studies Disagree About Buying the Dip: A Decomposition of Contribution-Timing Rules"
+type: software
+authors:
+  - family-names: Jiang
+    given-names: Mac
+version: 0.1.0
+date-released: 2026-12-02
+license: MIT
+repository-code: "https://github.com/ShepherdLoveYou/contribution-timing"
+keywords:
+  - dollar-cost averaging
+  - contribution timing
+  - decomposition
+  - moving average
+  - replication
+abstract: >-
+  A reproducible decomposition of contribution-timing rules against
+  equal-weighted dollar-cost averaging. The paper resolves the disagreement
+  between Lo (2012) and Dong (2026) as a funding-convention difference and
+  provides the code to reproduce every reported table and figure.
