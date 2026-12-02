@@ -7,6 +7,8 @@ import os
 import re
 from pathlib import Path
 
+from pypdf import PdfReader
+
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("make_paper", ROOT / "scripts" / "make_paper.py")
 mp = importlib.util.module_from_spec(SPEC)
@@ -16,7 +18,7 @@ SPEC.loader.exec_module(mp)
 def test_every_token_resolves():
     text = (ROOT / "paper" / "main.md").read_text(encoding="utf-8")
     tokens = sorted(t for t in set(re.findall(r"\{\{([^}]+)\}\}", text))
-                    if not t.startswith("TABLE:"))
+                    if not t.startswith(("TABLE:", "FIGURE:")))
     assert tokens, "manuscript has no generated tokens"
     for token in tokens:
         assert "{{" not in mp.resolve(token), f"unresolved token: {token}"
@@ -27,6 +29,22 @@ def test_p2_demoted_to_heuristic():
     assert "heuristic" in mp.P2_LIMIT
     assert "heuristic" in mp.P2_STATUS
     assert "3.4576" in mp.P2_PARA and "6.6147" in mp.P2_PARA
+
+
+def test_pdf_embeds_all_figures(tmp_path, monkeypatch):
+    for name in ("f1", "f2", "f3", "f4"):
+        assert (mp.FIGURES / f"{name}.png").is_file(), f"missing figure {name}"
+
+    out = tmp_path / "main.pdf"
+    monkeypatch.setattr(mp, "OUT", out)
+    mp.build()
+    assert out.stat().st_size > 40_000
+    reader = PdfReader(str(out))
+    assert sum(len(page.images) for page in reader.pages) >= 4
+    text = "\n".join(page.extract_text() or "" for page in reader.pages)
+    assert "{{" not in text, "unresolved template token in PDF"
+    for name, title in mp.FIGURE_TITLES.items():
+        assert f"Figure F{name[1:]}. {title}" in text
 
 
 def test_pdf_is_deterministic(tmp_path, monkeypatch):

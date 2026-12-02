@@ -22,14 +22,15 @@ from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import inch
-from reportlab.platypus import (BaseDocTemplate, Frame, PageTemplate, Paragraph,
-                                Spacer, Table, TableStyle)
+from reportlab.platypus import (BaseDocTemplate, Frame, Image, PageTemplate,
+                                Paragraph, Spacer, Table, TableStyle)
 
 import reportlab
 reportlab.rl_config.invariant = 1
 
 ROOT = Path(__file__).resolve().parents[1]
 TABLES = ROOT / os.environ.get("CT_OUT", "results") / "tables"
+FIGURES = ROOT / os.environ.get("CT_OUT", "results") / "figures"
 MD = ROOT / "paper" / "main.md"
 OUT = Path(os.environ.get("CT_PAPER_OUT", str(ROOT / "paper" / "main.pdf")))
 THRESHOLD = 0.20
@@ -51,6 +52,14 @@ TABLE_COLS = {
     "s5": ["process", "corr_mean"],
     "p2_validation": ["symbol", "exact", "approx", "rel_error"],
     "p2_validation_tier2": ["symbol", "exact", "approx", "rel_error"],
+}
+
+# Descriptive captions only; empirical numbers always come from generated CSVs.
+FIGURE_TITLES = {
+    "f1": "Reallocation gain and signal sign",
+    "f2": "Win rate by rule family (C1)",
+    "f3": "Funding cost crosses zero",
+    "f4": "Market case panel (identical specification)",
 }
 
 DATA = {name: pd.read_csv(TABLES / f"{name}.csv") for name in list(TABLE_COLS) + ["s1_drift"]}
@@ -191,6 +200,8 @@ S_H1 = ParagraphStyle("h1", parent=styles["Heading1"], fontSize=12.5, leading=16
 S_H2 = ParagraphStyle("h2", parent=styles["Heading2"], fontSize=10.5, leading=14, spaceBefore=9, spaceAfter=4, textColor=colors.HexColor("#315c8a"))
 S_BODY = ParagraphStyle("body", parent=styles["BodyText"], fontSize=9.3, leading=12.8, spaceAfter=6, alignment=4)
 S_SMALL = ParagraphStyle("small", parent=styles["BodyText"], fontSize=7.5, leading=9.5, spaceAfter=3)
+S_CAPTION = ParagraphStyle("caption", parent=S_SMALL, fontSize=8, leading=10,
+                           alignment=TA_CENTER, spaceBefore=2, spaceAfter=8)
 
 
 def inline(text: str, style=S_BODY) -> Paragraph:
@@ -230,6 +241,21 @@ def generated_table(name: str) -> list:
             Paragraph(f"Generated from results/tables/{name}.csv", S_SMALL), Spacer(1, 6)]
 
 
+def generated_figure(name: str, width: float) -> list:
+    if name not in FIGURE_TITLES:
+        raise ValueError(f"unknown figure: {name}")
+    path = FIGURES / f"{name}.png"
+    if not path.is_file():
+        raise FileNotFoundError(path)
+    img = Image(str(path))
+    scale = width / img.imageWidth
+    img.drawWidth = width
+    img.drawHeight = img.imageHeight * scale
+    img.hAlign = "CENTER"
+    caption = Paragraph(f"Figure F{name[1:]}. {escape(FIGURE_TITLES[name])}", S_CAPTION)
+    return [Spacer(1, 6), img, caption, Spacer(1, 6)]
+
+
 def markdown_table(block: list[str]) -> Table:
     rows = []
     for line in block:
@@ -242,6 +268,20 @@ def markdown_table(block: list[str]) -> Table:
 
 
 def build() -> None:
+    def page(canvas, doc):
+        canvas.saveState()
+        canvas.setFont("Helvetica", 8)
+        canvas.drawCentredString(A4[0] / 2, 0.45 * inch, f"{doc.page}")
+        canvas.restoreState()
+
+    doc = BaseDocTemplate(str(OUT), pagesize=A4,
+                          leftMargin=0.72 * inch, rightMargin=0.72 * inch,
+                          topMargin=0.7 * inch, bottomMargin=0.7 * inch,
+                          title="Why Studies Disagree About Buying the Dip",
+                          author="Mac Jiang")
+    frame = Frame(doc.leftMargin, doc.bottomMargin, doc.width, doc.height, id="main")
+    doc.addPageTemplates([PageTemplate(id="all", frames=[frame], onPage=page)])
+
     story: list = []
     lines = MD.read_text(encoding="utf-8").splitlines()
     i = 0
@@ -253,6 +293,10 @@ def build() -> None:
         m = re.fullmatch(r"\{\{TABLE:(\w+)\}\}", line)
         if m:
             story.extend(generated_table(m.group(1)))
+            continue
+        m = re.fullmatch(r"\{\{FIGURE:(\w+)\}\}", line)
+        if m:
+            story.extend(generated_figure(m.group(1), doc.width))
             continue
         if line.startswith("## "):
             story.append(inline(line[3:], S_H1))
@@ -272,19 +316,6 @@ def build() -> None:
             continue
         story.append(inline(line))
 
-    def page(canvas, doc):
-        canvas.saveState()
-        canvas.setFont("Helvetica", 8)
-        canvas.drawCentredString(A4[0] / 2, 0.45 * inch, f"{doc.page}")
-        canvas.restoreState()
-
-    doc = BaseDocTemplate(str(OUT), pagesize=A4,
-                          leftMargin=0.72 * inch, rightMargin=0.72 * inch,
-                          topMargin=0.7 * inch, bottomMargin=0.7 * inch,
-                          title="Why Studies Disagree About Buying the Dip",
-                          author="Mac Jiang")
-    frame = Frame(doc.leftMargin, doc.bottomMargin, doc.width, doc.height, id="main")
-    doc.addPageTemplates([PageTemplate(id="all", frames=[frame], onPage=page)])
     doc.build(story)
     print(f"wrote {OUT} ({OUT.stat().st_size} bytes)")
 

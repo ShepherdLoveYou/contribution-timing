@@ -76,6 +76,7 @@ Five seeded blocks map the decomposition. S1 varies drift $\mu$ and volatility $
 
 {{TABLE:s1}}
 {{TABLE:s2}}
+{{FIGURE:f2}}
 
 ### 4.1 A failed hypothesis: drift
 
@@ -93,6 +94,7 @@ S2 shows that the win rate is effectively flat across families: the largest gap 
 S3 sweeps the share of an above-MA contribution that waits in cash and the drawdown trigger. Net improvement crosses zero within the grid: the maximum is {{csvstat:s3:net_improvement:max}} and the minimum is {{csvstat:s3:net_improvement:min}}, with deployment fractions between {{csvstat:s3:deployed_fraction:min}} and {{csvstat:s3:deployed_fraction:max}}.
 
 {{TABLE:s3}}
+{{FIGURE:f3}}
 
 ## 5. Data
 
@@ -112,6 +114,7 @@ Tier 1 therefore reproduces the theory and the simulation, but **cannot** reprod
 
 The first column of Table T1 is sorted from worst to best so that negative cases are visible rather than hidden. The cross-section contains {{csvstat:t1_series:nrows}} series. The median improvement is {{csvstat:t1_series:improvement:median}}; the best is {{csvstat:t1_series:improvement:max}} and the worst is {{csvstat:t1_series:improvement:min}}. The negative tail matters: a claim that dip buying always works is not supported by the data even before funding costs are considered.
 
+{{FIGURE:f1}}
 {{TABLE:t1_series}}
 
 **KOSPI and Nikkei.** The design note names KOSPI as a negative case and Nikkei as a flat case under the identical specification. Neither series is present in the cached Tier-2 snapshot used for this draft, so they are named here as pre-registered counterexamples rather than reported as new estimates. Nikkei's absence is a coverage limitation, not an omission from a fitted sample. The negative tail in the available cross-section — {{csvstat:t1_series:n_negative}} series with negative improvement — is reported in full.
@@ -121,6 +124,7 @@ Table T2 verifies P1 on real prices: the largest residual between realised impro
 {{TABLE:t2_factors}}
 {{TABLE:t2b_dividend}}
 {{TABLE:t3_families}}
+{{FIGURE:f4}}
 
 Table T4 is the central table. It evaluates all three funding regimes on the same signal and the same total budget. Reallocation gives {{csvstat:t4_funding:improvement:reallocate}}, deferral gives {{csvstat:t4_funding:improvement:defer}}, and withholding gives {{csvstat:t4_funding:improvement:withhold}} (medians across series). The ordering is the mechanism: the gain is in the reallocation leg, and the loss appears only when capital is allowed to sit idle.
 
