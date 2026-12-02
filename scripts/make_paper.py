@@ -22,11 +22,14 @@ from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import inch
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.cidfonts import UnicodeCIDFont
 from reportlab.platypus import (BaseDocTemplate, Frame, Image, LongTable,
                                 PageTemplate, Paragraph, Spacer, TableStyle)
 
 import reportlab
 reportlab.rl_config.invariant = 1
+pdfmetrics.registerFont(UnicodeCIDFont("STSong-Light"))
 
 ROOT = Path(__file__).resolve().parents[1]
 TABLES = ROOT / os.environ.get("CT_OUT", "results") / "tables"
@@ -245,6 +248,10 @@ S_CAPTION = ParagraphStyle("caption", parent=S_SMALL, fontSize=8, leading=10,
 def inline(text: str, style=S_BODY) -> Paragraph:
     text = re.sub(r"\{\{([^}]+)\}\}", lambda m: resolve(m.group(1)), text)
     text = escape(text)
+    # Helvetica has no CJK glyphs; the bundled CID font keeps the Chinese
+    # thesis title in the reference list readable instead of black boxes.
+    text = re.sub(r"[\u3400-\u4dbf\u4e00-\u9fff]+",
+                  lambda m: f'<font face="STSong-Light">{m.group(0)}</font>', text)
     text = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", text)
     text = re.sub(r"`([^`]+)`", r'<font face="Courier">\1</font>', text)
     return Paragraph(text, style)
