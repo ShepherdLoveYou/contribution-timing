@@ -52,7 +52,7 @@ def main() -> int:
         for row in df[cols].itertuples(index=False, name=None):
             lines.append(" & ".join(cell(v) for v in row) + r" \\")
         lines += [r"\hline", r"\end{tabular}"]
-        (OUT / f"{name}.tex").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        (OUT / f"{name}.tex").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     print(f"wrote {len(COLUMNS)} LaTeX table fragments to {OUT}")
     return 0
 
