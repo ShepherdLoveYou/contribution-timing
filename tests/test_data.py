@@ -45,3 +45,21 @@ def test_cash_rate_before_history_is_zero():
 
 def test_tier1_has_gspc():
     assert "GSPC" in load_tier1()
+
+
+import json
+from ct.data import load_tier2
+
+def test_tier2_keeps_longer_shiller_history(tmp_path):
+    eod = tmp_path / "eod"; eod.mkdir()
+    (eod / "GSPC.json").write_text(json.dumps({
+        "symbol": "GSPC", "market": "US", "kind": "index",
+        "dates": ["1990-01-31", "1990-02-28"], "close": [300.0, 310.0]}))
+    (eod / "SPY.json").write_text(json.dumps({
+        "symbol": "SPY", "market": "US", "kind": "etf",
+        "dates": ["1993-01-29", "1993-02-26"], "close": [40.0, 41.0]}))
+    sh = tmp_path / "sh.csv"
+    sh.write_text("Date,SP500\n1871-01-01,4.44\n1871-02-01,4.50\n", encoding="utf-8")
+    out = load_tier2(path=str(eod), shiller_path=str(sh))
+    assert out["GSPC"].dates[0].startswith("1871")
+    assert "SPY" in out

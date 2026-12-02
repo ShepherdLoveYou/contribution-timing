@@ -78,7 +78,7 @@ def main(argv: list[str] | None = None) -> int:
     tables.mkdir(parents=True, exist_ok=True)
     figures_dir.mkdir(parents=True, exist_ok=True)
 
-    panels = data.load_tier1() if tier == 1 else data.load_eodhd_dir(freq="M")
+    panels = data.load_tier1() if tier == 1 else data.load_tier2()
     if not panels:
         print("no panels loaded", file=sys.stderr)
         return 1

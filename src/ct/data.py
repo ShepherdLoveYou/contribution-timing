@@ -92,6 +92,22 @@ def load_tier1() -> dict[str, Panel]:
     return {"GSPC": load_shiller()}
 
 
+def load_tier2(path: str = EODHD_DIR, shiller_path: str = SHILLER_PATH,
+               freq: str = "M") -> dict[str, Panel]:
+    """EODHD panel with Shiller's longer S&P 500 history spliced in.
+
+    The flagship US index must keep its 1871-- history, so the vendor's GSPC
+    series is replaced by the Shiller panel whenever Shiller is at least as
+    long. ``>=`` deliberately gives the longer-history series the tie.
+    """
+    panels = load_eodhd_dir(path, freq=freq)
+    shiller = load_shiller(shiller_path)
+    current = panels.get("GSPC")
+    if current is None or len(shiller.price) >= len(current.price):
+        panels["GSPC"] = shiller
+    return panels
+
+
 def cash_rate(dates: tuple[str, ...], path: str = DTB3_PATH) -> np.ndarray:
     """Annualised cash return, as-of aligned to ``dates``, in decimal.
 
