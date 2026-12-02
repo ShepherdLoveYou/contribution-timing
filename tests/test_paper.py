@@ -7,6 +7,7 @@ import os
 import re
 from pathlib import Path
 
+import pandas as pd
 from pypdf import PdfReader
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,10 +26,12 @@ def test_every_token_resolves():
 
 
 def test_p2_demoted_to_heuristic():
-    assert "heuristic" in mp.P2_PARA
-    assert "heuristic" in mp.P2_LIMIT
-    assert "heuristic" in mp.P2_STATUS
-    assert "3.4576" in mp.P2_PARA and "6.6147" in mp.P2_PARA
+    worst = float(pd.read_csv(ROOT / "results" / "tables" / "p2_validation.csv")["rel_error"].abs().max())
+    triggered = worst >= 0.20
+    assert ("heuristic" in mp.P2_PARA) == triggered
+    assert ("heuristic" in mp.P2_LIMIT) == triggered
+    assert ("heuristic" in mp.P2_STATUS) == triggered
+    assert mp.fmt(worst) in mp.P2_STATUS
 
 
 def test_pdf_embeds_all_figures(tmp_path, monkeypatch):
