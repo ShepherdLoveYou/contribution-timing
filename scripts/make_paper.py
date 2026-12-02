@@ -51,7 +51,6 @@ TABLE_COLS = {
     "s4": ["kind", "horizon", "median_improvement", "win_rate"],
     "s5": ["process", "corr_mean"],
     "p2_validation": ["symbol", "exact", "approx", "rel_error"],
-    "p2_validation_tier2": ["symbol", "exact", "approx", "rel_error"],
 }
 
 # Descriptive captions only; empirical numbers always come from generated CSVs.
@@ -122,15 +121,12 @@ def drift_value(which: str, quantity: str, edge: str) -> str:
 
 
 def p2_lines() -> tuple[str, str, str, str]:
-    maxrel_t1 = float(DATA["p2_validation"]["rel_error"].abs().max())
-    maxrel_t2 = float(DATA["p2_validation_tier2"]["rel_error"].abs().max())
-    worst = max(maxrel_t1, maxrel_t2)
+    worst = float(DATA["p2_validation"]["rel_error"].abs().max())
     triggered = worst >= THRESHOLD
     if triggered:
         para = (
             "The pre-specified stop condition applies. The largest relative error between the exact "
-            f"cash-flow simulation and the closed-form P2 expression is {fmt(maxrel_t1)} on the Tier-1 "
-            f"series and {fmt(maxrel_t2)} on the cached Tier-2 panel, both above the "
+            f"cash-flow simulation and the closed-form P2 expression is {fmt(worst)}, above the "
             f"{THRESHOLD:.2f} threshold. P2 is therefore demoted to a heuristic in this paper: it "
             "identifies the sign of the funding term but is not a validated quantitative approximation. "
             "The exact discrete identity in Appendix A is used for every reported funding number."
@@ -142,13 +138,10 @@ def p2_lines() -> tuple[str, str, str, str]:
         )
         limit = (
             f"P2 is a heuristic, not a validated approximation: the observed maximum relative error "
-            f"is {fmt(maxrel_t1)} (Tier 1) and {fmt(maxrel_t2)} (Tier 2), above the pre-specified "
-            f"{THRESHOLD:.2f} stop condition. No quantitative claim rests on the closed-form funding term."
+            f"is {fmt(worst)}, above the pre-specified {THRESHOLD:.2f} stop condition. "
+            "No quantitative claim rests on the closed-form funding term."
         )
-        status = (
-            f"a heuristic (stop condition triggered at {fmt(maxrel_t1)} Tier 1 / "
-            f"{fmt(maxrel_t2)} Tier 2)"
-        )
+        status = f"a heuristic (stop condition triggered at {fmt(worst)})"
     else:
         para = (
             f"The largest relative error is {fmt(worst)}, below the {THRESHOLD:.2f} threshold, so P2 "
@@ -168,10 +161,7 @@ RESOLVER = {
     "P2_RECONCILIATION": lambda: P2_RECON,
     "P2_LIMITATION": lambda: P2_LIMIT,
     "P2_STATUS": lambda: P2_STATUS,
-    "p2:max_rel": lambda: (
-        f"{fmt(DATA['p2_validation']['rel_error'].abs().max())} (Tier 1) / "
-        f"{fmt(DATA['p2_validation_tier2']['rel_error'].abs().max())} (Tier 2)"
-    ),
+    "p2:max_rel": lambda: fmt(DATA["p2_validation"]["rel_error"].abs().max()),
     "p2:status": lambda: P2_STATUS,
     "vr:coef": lambda: COEF,
     "vr:tstat": lambda: TSTAT,

@@ -28,6 +28,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from ct import data, empirical, figures, funding, simulate  # noqa: E402
 from ct.cleaning import clean  # noqa: E402
+from ct.paths import default_out  # noqa: E402
 from ct.types import Config  # noqa: E402
 
 CFG = Config()
@@ -72,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
     if tier not in (1, 2):
         print(f"CT_TIER must be 1 or 2, got {tier}", file=sys.stderr)
         return 2
-    out = Path(os.environ.get("CT_OUT", str(ROOT / "results")))
+    out = Path(os.environ.get("CT_OUT", str(default_out(tier))))
     tables, figures_dir = out / "tables", out / "figures"
     tables.mkdir(parents=True, exist_ok=True)
     figures_dir.mkdir(parents=True, exist_ok=True)
