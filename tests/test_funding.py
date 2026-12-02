@@ -72,3 +72,27 @@ def test_p2_predicted_formula():
 def test_unknown_regime_raises():
     with pytest.raises(ValueError):
         run(PX, BX, 1.0, "unknown", CASH)
+
+
+def test_p2_relative_error_bounded():
+    from ct.funding import p2_error
+    from ct.types import Config, Panel
+
+    P = np.exp(np.cumsum(np.random.default_rng(9).normal(0, 0.04, 600))) * 100
+    panel = Panel(symbol="S",
+                  dates=tuple(f"19{80+i//12:02d}-{i%12+1:02d}-01" for i in range(600)),
+                  price=P, adj_price=None, market="S", kind="index")
+    df = p2_error({"S": panel}, Config(), np.full(600, 0.02 / 12))
+    assert df["rel_error"].abs().max() < 0.20
+
+
+def test_p2_error_columns():
+    from ct.funding import p2_error
+    from ct.types import Config, Panel
+
+    panel = Panel(symbol="S", dates=tuple(f"2000-{i+1:02d}-01" for i in range(400)),
+                  price=np.exp(np.cumsum(np.random.default_rng(11).normal(0, 0.03, 400))),
+                  adj_price=None, market="S", kind="index")
+    df = p2_error({"S": panel}, Config(), np.full(400, 0.02 / 12))
+    assert {"symbol", "exact", "approx", "rel_error"} <= set(df.columns)
+    assert np.isfinite(df["rel_error"]).all()

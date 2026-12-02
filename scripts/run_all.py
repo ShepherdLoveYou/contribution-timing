@@ -84,7 +84,8 @@ def main(argv: list[str] | None = None) -> int:
         print("no panels loaded", file=sys.stderr)
         return 1
 
-    cash = {sym: data.cash_rate(p.dates) for sym, p in panels.items()}
+    # cash_rate is annualised; funding.run expects the per-period rate.
+    cash = {sym: data.cash_rate(p.dates) / 12.0 for sym, p in panels.items()}
 
     kept, report = clean(panels, CFG)
     write_csv(tables / "t0_cleaning.csv", report)
