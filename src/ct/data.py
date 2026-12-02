@@ -50,20 +50,37 @@ def load_shiller(path: str = SHILLER_PATH) -> Panel:
     )
 
 
-def load_eodhd_dir(path: str = EODHD_DIR) -> dict[str, Panel]:
-    """Read the JSON files written by ``scripts/fetch_eodhd.py``."""
+def load_eodhd_dir(path: str = EODHD_DIR, freq: str = "M") -> dict[str, Panel]:
+    """Read the JSON files written by ``scripts/fetch_eodhd.py``.
+
+    EODHD delivers daily bars; every primary table is monthly with ``L = 10``
+    months, so the default is to take the month-end close. A gap is never
+    filled — resampling merely selects the last observation in each month.
+    Pass ``freq="D"`` for the daily robustness panels.
+    """
     out: dict[str, Panel] = {}
     for fn in sorted(glob.glob(os.path.join(path, "*.json"))):
         with open(fn, encoding="utf-8") as fh:
             raw = json.load(fh)
-        dates = tuple(raw["dates"])
-        price = np.asarray(raw["close"], dtype=float)
+        df = pd.DataFrame({
+            "date": pd.to_datetime(raw["dates"]),
+            "close": np.asarray(raw["close"], dtype=float),
+        })
         adj = raw.get("adjusted_close")
+        if adj:
+            df["adj"] = np.asarray(adj, dtype=float)
+        df = df.dropna(subset=["close"]).drop_duplicates("date").sort_values("date").set_index("date")
+
+        if freq == "M":
+            df = df.resample("ME").last().dropna(subset=["close"])
+        elif freq != "D":
+            raise ValueError(f"unknown frequency: {freq!r}")
+
         out[raw["symbol"]] = Panel(
             symbol=raw["symbol"],
-            dates=dates,
-            price=price,
-            adj_price=np.asarray(adj, dtype=float) if adj else None,
+            dates=tuple(d.strftime("%Y-%m-%d") for d in df.index),
+            price=df["close"].to_numpy(dtype=float),
+            adj_price=df["adj"].to_numpy(dtype=float) if "adj" in df else None,
             market=raw.get("market", raw["symbol"]),
             kind=raw.get("kind", "etf"),
         )
