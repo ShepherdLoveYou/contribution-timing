@@ -7,6 +7,7 @@ import os
 import re
 from pathlib import Path
 
+import pandas as pd
 from pypdf import PdfReader
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -57,3 +58,23 @@ def test_pdf_is_deterministic(tmp_path, monkeypatch):
     assert len(first) > 10000
     mp.build()
     assert out.read_bytes() == first
+
+
+def test_truncation_is_disclosed(monkeypatch):
+    cols = mp.TABLE_COLS["t5_windows"]
+    df = pd.DataFrame({c: range(100) for c in cols})
+    monkeypatch.setitem(mp.DATA, "t5_windows", df)
+    rows, total = mp.table_rows("t5_windows", limit=40)
+    assert len(rows) == 40 and total == 100
+    note = mp.table_note("t5_windows", 40, 100)
+    assert "40 of 100" in note and "full table" in note
+
+
+def test_t1_prints_every_row():
+    rows, total = mp.table_rows("t1_series")
+    assert len(rows) == total
+
+
+def test_long_table_is_used():
+    from reportlab.platypus import LongTable
+    assert isinstance(mp.make_table(["a"], [["1"]]), LongTable)

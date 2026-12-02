@@ -22,8 +22,8 @@ from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import inch
-from reportlab.platypus import (BaseDocTemplate, Frame, Image, PageTemplate,
-                                Paragraph, Spacer, Table, TableStyle)
+from reportlab.platypus import (BaseDocTemplate, Frame, Image, LongTable,
+                                PageTemplate, Paragraph, Spacer, TableStyle)
 
 import reportlab
 reportlab.rl_config.invariant = 1
@@ -202,11 +202,11 @@ def inline(text: str, style=S_BODY) -> Paragraph:
     return Paragraph(text, style)
 
 
-def make_table(header: list[str], rows: list[list[str]], narrow: bool = False) -> Table:
+def make_table(header: list[str], rows: list[list[str]], narrow: bool = False) -> LongTable:
     width = 7.0 * inch
     n = max(len(header), 1)
     col_widths = [width / n] * n
-    t = Table([header] + rows, colWidths=col_widths, repeatRows=1, hAlign="LEFT")
+    t = LongTable([header] + rows, colWidths=col_widths, repeatRows=1, hAlign="LEFT")
     font = 7.2 if narrow else 6.2
     t.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#16324f")),
@@ -223,12 +223,32 @@ def make_table(header: list[str], rows: list[list[str]], narrow: bool = False) -
     return t
 
 
+def table_rows(name: str, limit: int | None = None) -> tuple[list[list[str]], int]:
+    """Formatted cells for a table, plus the full row count before any limit."""
+    df = DATA[name]
+    cols = [c for c in TABLE_COLS[name] if c in df.columns]
+    cells = [[fmt(v) for v in row] for row in df[cols].itertuples(index=False, name=None)]
+    total = len(cells)
+    if limit is not None:
+        cells = cells[:limit]
+    return cells, total
+
+
+def table_note(name: str, shown: int, total: int) -> str:
+    path = f"results/tables/{name}.csv"
+    if shown >= total:
+        return f"Generated from {path}"
+    return f"Showing {shown} of {total} rows; full table in {path}"
+
+
 def generated_table(name: str) -> list:
     df = DATA[name]
     cols = [c for c in TABLE_COLS[name] if c in df.columns]
-    rows = [[fmt(v) for v in row] for row in df[cols].head(40).itertuples(index=False, name=None)]
+    limit = None if name == "t1_series" else 40
+    rows, total = table_rows(name, limit)
+    note = table_note(name, len(rows), total)
     return [Spacer(1, 3), make_table(cols, rows, narrow=len(cols) <= 4),
-            Paragraph(f"Generated from results/tables/{name}.csv", S_SMALL), Spacer(1, 6)]
+            Paragraph(note, S_SMALL), Spacer(1, 6)]
 
 
 def generated_figure(name: str, width: float) -> list:
@@ -246,7 +266,7 @@ def generated_figure(name: str, width: float) -> list:
     return [Spacer(1, 6), img, caption, Spacer(1, 6)]
 
 
-def markdown_table(block: list[str]) -> Table:
+def markdown_table(block: list[str]) -> LongTable:
     rows = []
     for line in block:
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
