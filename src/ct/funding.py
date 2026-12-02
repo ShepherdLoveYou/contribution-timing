@@ -43,7 +43,8 @@ class FundingResult:
 
 
 def _deployed_schedule(P: np.ndarray, below: np.ndarray, cash: np.ndarray,
-                       d: float, regime: str, theta: float) -> tuple[float, float, float, float, float]:
+                       d: float, regime: str, theta: float,
+                       phi: float = 1.0) -> tuple[float, float, float, float, float]:
     """Accumulate wealth for deferral/withholding, tracking cash holding times."""
     n = len(P)
     units = 0.0
@@ -83,8 +84,13 @@ def _deployed_schedule(P: np.ndarray, below: np.ndarray, cash: np.ndarray,
             units += 1.0 / price
             deployed += 1.0
         else:
-            cash_amt += 1.0
-            cash_contrib += 1.0
+            # A fraction (1 - phi) of an above-MA contribution is invested at
+            # once; only the remaining phi waits in cash. phi = 1 is the pure
+            # withholding regime used by the main tables.
+            units += (1.0 - phi) / price
+            deployed += 1.0 - phi
+            cash_amt += phi
+            cash_contrib += phi
 
     if regime == "defer" and cash_amt > 0.0:
         units += cash_amt / P[-1]
@@ -100,8 +106,13 @@ def _deployed_schedule(P: np.ndarray, below: np.ndarray, cash: np.ndarray,
 
 
 def run(P: np.ndarray, below: np.ndarray, d: float, regime: str,
-        cash: np.ndarray, theta: float = 0.10) -> FundingResult:
-    """Run one funding regime on equal-length arrays past the MA warm-up."""
+        cash: np.ndarray, theta: float = 0.10,
+        phi: float = 1.0) -> FundingResult:
+    """Run one funding regime on equal-length arrays past the MA warm-up.
+
+    ``phi`` is the share of an above-MA contribution that waits in cash; it is
+    used by the S3 withholding-fraction grid and defaults to full withholding.
+    """
     P = np.asarray(P, dtype=float)
     below = np.asarray(below, dtype=bool)
     cash = np.asarray(cash, dtype=float)
@@ -129,7 +140,7 @@ def run(P: np.ndarray, below: np.ndarray, d: float, regime: str,
         deployed_fraction = 1.0
     else:
         wealth, invested, avg_tau, deployed_fraction, _ = _deployed_schedule(
-            P, below, cash, d, regime, theta
+            P, below, cash, d, regime, theta, phi
         )
 
     return FundingResult(
