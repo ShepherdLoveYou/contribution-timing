@@ -201,18 +201,19 @@ def test_no_nan(kind):
 
 def test_lo2012_zeros_above():
     a = schedule(P, 10, "lo2012")
-    b = below_ma(P, 10)
+    b = below_ma(P, 10)[9:]
     assert np.all(a[~b] == 0.0)
 
 def test_cv_a_matches_closed_form():
     a = schedule(P, 10, "r2")
-    b = below_ma(P, 10)
-    p = b.mean()
+    p = below_ma(P, 10)[9:].mean()
     assert abs(a.std() / a.mean() - cv_a_closed_form(p, 1.0)) < 1e-12
 
-def test_cv_a_peaks_at_half():
-    vals = [cv_a_closed_form(p, 1.0) for p in (0.1, 0.3, 0.5, 0.7, 0.9)]
-    assert max(vals) == vals[2]
+@pytest.mark.parametrize("d", [0.5, 1.0, 2.0, 3.0])
+def test_cv_a_peaks_at_one_over_two_plus_d(d):
+    ps = np.linspace(0.01, 0.99, 2000)
+    vals = cv_a_closed_form(ps, d)
+    assert abs(ps[int(np.argmax(vals))] - 1.0 / (2.0 + d)) < 0.005
 
 def test_degenerate_p_flagged():
     assert degenerate(0.02) and degenerate(0.97)

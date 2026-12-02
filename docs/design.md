@@ -130,7 +130,7 @@ $$\frac{M}{M_0}-1=\frac{\mathrm{Cov}(a,u)}{\bar a\bar u}
 Verified to 3.8×10⁻¹⁶ on 74 series. Three factors: **signal quality**
 $\mathrm{Corr}(a,1/P)$, **intensity** $\mathrm{CV}(a)$, **asset volatility**
 $\mathrm{CV}(1/P)$. For $a\in\{1,1+d\}$ with below-MA fraction $p$:
-$\mathrm{CV}(a)=d\sqrt{p(1-p)}/(1+dp)$, maximised at $p=\tfrac12$.
+$\mathrm{CV}(a)=d\sqrt{p(1-p)}/(1+dp)$, maximised at $p^{*}=1/(2+d)$ and vanishing at both ends. For the baseline $d=1$ ($R=2$) that is $p^{*}=1/3$, not $1/2$; the derivative of $p(1-p)/(1+dp)^2$ is zero at $1-2p-dp=0$.
 
 **Corollary (C1)**: since the last two factors are positive by construction,
 $\mathrm{sign}(M/M_0-1)=\mathrm{sign}\,\mathrm{Corr}(a,1/P)$. Win rate depends
