@@ -95,7 +95,14 @@ def t2_factors(panels: dict[str, Panel], cfg: Config) -> pd.DataFrame:
 
 
 def t2b_dividend(panels: dict[str, Panel], cfg: Config) -> pd.DataFrame:
-    """Price vs dividend-adjusted convention, only where both exist."""
+    """Price vs dividend-adjusted convention, only where both exist.
+
+    A spliced series (Shiller history plus vendor adjusted close) carries
+    ``NaN`` before the vendor series starts, so the two conventions are
+    compared on their common valid window: slice to the first and last index
+    where both are finite, drop any interior gaps, and skip the panel if too
+    little overlap remains.
+    """
     kept, report = clean(panels, cfg)
     # The cross-section keeps the index and drops its country ETF. The
     # robustness sub-table exists precisely to compare those two conventions,
@@ -110,11 +117,21 @@ def t2b_dividend(panels: dict[str, Panel], cfg: Config) -> pd.DataFrame:
     for sym, panel in candidates.items():
         if panel.adj_price is None:
             continue
-        for convention, price in (("price", panel.price), ("adj", panel.adj_price)):
-            P = np.asarray(price, dtype=float)
-            below = below_ma(P, cfg.L)
-            PX = P[cfg.L - 1:]
-            a = schedule(P, cfg.L, "r2", cfg.R - 1.0)
+        price = np.asarray(panel.price, dtype=float)
+        adj = np.asarray(panel.adj_price, dtype=float)
+        mask = np.isfinite(price) & np.isfinite(adj)
+        idx = np.flatnonzero(mask)
+        if idx.size == 0:
+            continue
+        lo, hi = int(idx[0]), int(idx[-1]) + 1
+        Pw, Aw = price[lo:hi], adj[lo:hi]
+        ok = np.isfinite(Pw) & np.isfinite(Aw)
+        Pw, Aw = Pw[ok], Aw[ok]
+        if len(Pw) - (cfg.L - 1) < cfg.min_obs:
+            continue
+        for convention, series in (("price", Pw), ("adj", Aw)):
+            PX = series[cfg.L - 1:]
+            a = schedule(series, cfg.L, "r2", cfg.R - 1.0)
             f = factors(a, PX)
             out.append({
                 "symbol": sym, "convention": convention,

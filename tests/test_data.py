@@ -63,3 +63,24 @@ def test_tier2_keeps_longer_shiller_history(tmp_path):
     out = load_tier2(path=str(eod), shiller_path=str(sh))
     assert out["GSPC"].dates[0].startswith("1871")
     assert "SPY" in out
+
+
+def test_tier2_keeps_vendor_adjusted_close_on_shiller_dates(tmp_path):
+    eod = tmp_path / "eod"; eod.mkdir()
+    (eod / "GSPC.json").write_text(json.dumps({
+        "symbol": "GSPC", "market": "US", "kind": "index",
+        "dates": ["1990-01-31", "1990-02-28", "1990-03-31"],
+        "close": [300.0, 310.0, 320.0],
+        "adjusted_close": [280.0, 290.0, 300.0]}))
+    sh = tmp_path / "sh.csv"
+    sh.write_text(
+        "Date,SP500\n1989-12-01,4.0\n1990-01-01,4.1\n1990-02-01,4.2\n1990-03-01,4.3\n",
+        encoding="utf-8")
+    out = load_tier2(path=str(eod), shiller_path=str(sh))
+    g = out["GSPC"]
+    assert g.adj_price is not None
+    assert len(g.adj_price) == len(g.dates)
+    assert np.isnan(g.adj_price[0])                 # 1989-12 precedes the vendor series
+    assert np.isfinite(g.adj_price[1:]).all()
+    assert g.adj_price[1] == 280.0
+    assert g.adj_price[3] == 300.0

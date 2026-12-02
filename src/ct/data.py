@@ -15,6 +15,7 @@ from __future__ import annotations
 import glob
 import json
 import os
+from dataclasses import replace
 
 import numpy as np
 import pandas as pd
@@ -87,6 +88,28 @@ def load_eodhd_dir(path: str = EODHD_DIR, freq: str = "M") -> dict[str, Panel]:
     return out
 
 
+def _align_adj(shiller: Panel, vendor: Panel) -> np.ndarray | None:
+    """Map the vendor's adjusted close onto Shiller's monthly dates.
+
+    Shiller's history starts in 1871, long before the vendor series, so months
+    with no vendor observation are ``NaN`` rather than filled. ``None`` is
+    returned when the vendor panel carries no adjusted close at all.
+    """
+    if vendor.adj_price is None:
+        return None
+    lookup = {
+        d[:7]: v
+        for d, v in zip(vendor.dates, vendor.adj_price)
+        if np.isfinite(v)
+    }
+    out = np.full(len(shiller.dates), np.nan)
+    for i, d in enumerate(shiller.dates):
+        v = lookup.get(d[:7])
+        if v is not None:
+            out[i] = v
+    return out
+
+
 def load_tier1() -> dict[str, Panel]:
     """Everything reproducible without a paid data subscription."""
     return {"GSPC": load_shiller()}
@@ -99,11 +122,20 @@ def load_tier2(path: str = EODHD_DIR, shiller_path: str = SHILLER_PATH,
     The flagship US index must keep its 1871-- history, so the vendor's GSPC
     series is replaced by the Shiller panel whenever Shiller is at least as
     long. ``>=`` deliberately gives the longer-history series the tie.
+
+    Replacing the series must not delete the vendor's adjusted close, because
+    ``t2b_dividend`` still needs the SPY-vs-GSPC pair. The vendor adjusted
+    close is aligned onto Shiller's dates with ``NaN`` before the vendor series
+    starts, so the dividend sub-table can use their 1950+ overlap.
     """
     panels = load_eodhd_dir(path, freq=freq)
     shiller = load_shiller(shiller_path)
     current = panels.get("GSPC")
     if current is None or len(shiller.price) >= len(current.price):
+        if current is not None:
+            adj = _align_adj(shiller, current)
+            if adj is not None:
+                shiller = replace(shiller, adj_price=adj)
         panels["GSPC"] = shiller
     return panels
 
