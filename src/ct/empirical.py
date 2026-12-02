@@ -253,3 +253,50 @@ def t7_predictor(panels: dict[str, Panel], cfg: Config) -> pd.DataFrame:
         r2 = float(1.0 - ssr / sst) if sst > 0 else float("nan")
     df.attrs.update({"coef": coef, "tstat": tstat, "r2": r2})
     return df
+
+
+_CASE_SYMBOLS = ("QQQ", "KS11", "N225")
+_CASE_COLS = ["symbol", "improvement", "corr", "p", "years", "n"]
+
+
+def _case_lookup(panels: dict[str, Panel], symbol: str) -> tuple[str, Panel] | None:
+    """Resolve a symbol by exact key, then by its exchange-suffix-free base."""
+    if symbol in panels:
+        return symbol, panels[symbol]
+    base = symbol.split(".")[0]
+    for key, panel in panels.items():
+        if key.split(".")[0] == base:
+            return key, panel
+    return None
+
+
+def case_panel(panels: dict[str, Panel], cfg: Config,
+               symbols: tuple[str, ...] = _CASE_SYMBOLS) -> pd.DataFrame:
+    """F4's three-market case study, outside the de-duplicated cross-section.
+
+    This deliberately skips ``clean`` and market de-duplication: QQQ and SPY
+    can both be US instruments here because F4 compares named markets, not a
+    cross-sectional ranking. Missing symbols are omitted, and the reported
+    ``symbol`` is the key actually found in ``panels``.
+    """
+    rows = []
+    for symbol in symbols:
+        found = _case_lookup(panels, symbol)
+        if found is None:
+            continue
+        key, panel = found
+        P = np.asarray(panel.price, dtype=float)
+        below = below_ma(P, cfg.L)
+        s = slice(cfg.L - 1, None)
+        PX, BX = P[s], below[s]
+        a = schedule(P, cfg.L, "r2", cfg.R - 1.0)
+        f = factors(a, PX)
+        rows.append({
+            "symbol": key,
+            "improvement": f.improvement,
+            "corr": f.corr,
+            "p": float(BX.mean()),
+            "years": len(PX) / 12.0,
+            "n": len(PX),
+        })
+    return pd.DataFrame(rows, columns=_CASE_COLS)

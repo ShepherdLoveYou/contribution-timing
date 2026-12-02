@@ -75,11 +75,15 @@ def f3_funding(s3: pd.DataFrame, path: str) -> None:
     _save(fig, path)
 
 
-def f4_case_panel(t1: pd.DataFrame, path: str) -> None:
+def f4_case_panel(case: pd.DataFrame, path: str) -> None:
     fig, ax = plt.subplots(figsize=FIGSIZE)
-    for _, row in t1.iterrows():
-        ax.bar(row["symbol"], row["improvement"],
-               color="#2166ac" if row["improvement"] >= 0 else "#b2182b")
+    if case.empty:
+        ax.text(0.5, 0.5, "case panel unavailable", ha="center", va="center",
+                transform=ax.transAxes)
+    else:
+        for _, row in case.iterrows():
+            ax.bar(row["symbol"], row["improvement"],
+                   color="#2166ac" if row["improvement"] >= 0 else "#b2182b")
     ax.axhline(0, color="black", lw=0.8)
     ax.set_ylabel("improvement vs DCA")
     ax.set_title("F4  Market case panel (identical specification)")

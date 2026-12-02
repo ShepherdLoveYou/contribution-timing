@@ -118,7 +118,8 @@ def main(argv: list[str] | None = None) -> int:
     figures.f1_factor_scatter(products["t2_factors"], str(figures_dir / "f1.pdf"))
     figures.f2_win_rate(products["s2"], str(figures_dir / "f2.pdf"))
     figures.f3_funding(products["s3"], str(figures_dir / "f3.pdf"))
-    figures.f4_case_panel(products["t1_series"], str(figures_dir / "f4.pdf"))
+    case = empirical.case_panel(panels, CFG)
+    figures.f4_case_panel(case, str(figures_dir / "f4.pdf"))
 
     empty_core = [n for n in CORE_TABLES if products[n].empty]
     if empty_core:
