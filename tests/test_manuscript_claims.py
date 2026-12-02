@@ -55,3 +55,24 @@ def test_named_extremes_match_csv():
     for symbol in (best, worst):
         token = "{{cell:t1_series:" + symbol + ":improvement}}"
         assert re.search(re.escape(token) + r"\s*\([^)]*" + re.escape(symbol), MD), symbol
+
+
+def test_negative_tail_names_match_csv():
+    # §6 also names the two remaining negative series (MXX and HSI). Each must
+    # be a cell token that resolves to the CSV value, so a re-run that moves
+    # either out of the negative tail fails here instead of silently ageing.
+    df = pd.read_csv(ROOT / "results" / "tier2" / "tables" / "t1_series.csv")
+    for symbol in ("MXX", "HSI"):
+        token = "{{cell:t1_series:" + symbol + ":improvement}}"
+        assert token in MD, symbol
+        expected = mp.fmt(df.loc[df["symbol"].astype(str) == symbol, "improvement"].iloc[0])
+        assert mp.resolve(token[2:-2]) == expected, symbol
+
+
+def test_fetch_audit_copies_are_byte_identical():
+    # verify_panel.py writes results/tables/t0_fetch.csv; run_all.py copies it
+    # into the output tier. The two audit copies must not drift.
+    canonical = ROOT / "results" / "tables" / "t0_fetch.csv"
+    tier2 = ROOT / "results" / "tier2" / "tables" / "t0_fetch.csv"
+    assert canonical.is_file() and tier2.is_file()
+    assert canonical.read_bytes() == tier2.read_bytes()

@@ -1,4 +1,8 @@
-"""Build paper/main.pdf from paper/main.md and results/tables/*.csv.
+"""Build paper/main.pdf from paper/main.md and the CT_OUT table tree.
+
+The tables are read from ``$CT_OUT/tables`` (default ``results/tier2/tables``),
+which is the Tier-2 tree the release manuscript reports; the Tier-1
+``results/tables`` copy holds a one-row panel and cannot support the text.
 
 No empirical number is typed into the manuscript: every numeric token in
 ``main.md`` is resolved here from a generated CSV row. ReportLab's invariant
