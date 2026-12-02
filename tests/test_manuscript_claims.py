@@ -59,14 +59,16 @@ def test_named_extremes_match_csv():
 
 def test_negative_tail_names_match_csv():
     # §6 also names the two remaining negative series (MXX and HSI). Each must
-    # be a cell token that resolves to the CSV value, so a re-run that moves
-    # either out of the negative tail fails here instead of silently ageing.
+    # be a cell token that resolves to the CSV value, so a renamed or stale
+    # token fails here instead of printing a number that no longer matches.
     df = pd.read_csv(ROOT / "results" / "tier2" / "tables" / "t1_series.csv")
     for symbol in ("MXX", "HSI"):
         token = "{{cell:t1_series:" + symbol + ":improvement}}"
         assert token in MD, symbol
         expected = mp.fmt(df.loc[df["symbol"].astype(str) == symbol, "improvement"].iloc[0])
         assert mp.resolve(token[2:-2]) == expected, symbol
+        # The sentence calls them negative, so the resolved value must be too.
+        assert expected.startswith("-"), symbol
 
 
 def test_fetch_audit_copies_are_byte_identical():
