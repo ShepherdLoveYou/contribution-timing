@@ -1,0 +1,3 @@
+quantity,mu_start,mu_end,start,end,source
+corr,0,0.1,0.145700784953,0.069289306691,S1 reproduction
+cv_u,0,0.1,0.35108139534,0.830660475155,S1 reproduction

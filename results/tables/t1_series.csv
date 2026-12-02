@@ -1,0 +1,2 @@
+symbol,market,kind,years,n,p,corr,cv_a,cv_u,improvement,multiple_rule,multiple_dca,cash_years,flag
+GSPC,US,index,155.166666667,1862,0.360365198711,0.208631255309,0.35292461615,1.06258484926,0.0782392973477,617.372295325,572.574471033,5.06540334254,ok

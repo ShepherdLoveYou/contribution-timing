@@ -1,0 +1,14 @@
+{
+  "seed": 0,
+  "tier": 1,
+  "git_sha": "9cdc6b0ebdc03387398971e970b4912cdead7453",
+  "timestamp_utc": "2026-12-02T06:55:57.520729+00:00",
+  "n_panels_loaded": 1,
+  "n_panels_kept": 1,
+  "versions": {
+    "python": "3.13.18",
+    "numpy": "2.5.5",
+    "pandas": "3.1.2",
+    "matplotlib": "3.11.2"
+  }
+}
