@@ -71,7 +71,8 @@ python scripts/make_paper_assets.py   # paper/tables/*.tex fragments
 python scripts/make_paper.py          # paper/main.pdf
 ```
 
-`make_paper.py` reads `paper/main.md` and the CSVs in `results/tables/`. Every
+`make_paper.py` reads `paper/main.md` and the CSVs in `results/tier2/tables/`
+(the manuscript is a Tier-2 artifact). Every
 numeric token is resolved from a CSV row, so there are no hand-typed empirical
 numbers in the paper. The build is deterministic: `reportlab.rl_config.invariant`
 is set and no timestamp is embedded. Set `CT_OUT` to point at a different

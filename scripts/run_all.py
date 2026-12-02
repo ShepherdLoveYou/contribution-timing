@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -114,6 +115,13 @@ def main(argv: list[str] | None = None) -> int:
 
     for name, df in products.items():
         write_csv(tables / f"{name}.csv", df)
+
+    # verify_panel.py writes the fetch audit to the canonical results tree. Copy
+    # it into the product directory so each output tier is self-contained.
+    fetch_src = ROOT / "results" / "tables" / "t0_fetch.csv"
+    fetch_dst = tables / "t0_fetch.csv"
+    if fetch_src.is_file() and fetch_src.resolve() != fetch_dst.resolve():
+        shutil.copyfile(fetch_src, fetch_dst)
 
     figures.f1_factor_scatter(products["t2_factors"], str(figures_dir / "f1.pdf"))
     figures.f2_win_rate(products["s2"], str(figures_dir / "f2.pdf"))

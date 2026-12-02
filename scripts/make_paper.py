@@ -32,8 +32,10 @@ reportlab.rl_config.invariant = 1
 pdfmetrics.registerFont(UnicodeCIDFont("STSong-Light"))
 
 ROOT = Path(__file__).resolve().parents[1]
-TABLES = ROOT / os.environ.get("CT_OUT", "results") / "tables"
-FIGURES = ROOT / os.environ.get("CT_OUT", "results") / "figures"
+# The manuscript is a Tier-2 artifact: Tier 1 holds a one-row panel and cannot
+# support the cross-section the text reports.
+TABLES = ROOT / os.environ.get("CT_OUT", "results/tier2") / "tables"
+FIGURES = ROOT / os.environ.get("CT_OUT", "results/tier2") / "figures"
 MD = ROOT / "paper" / "main.md"
 OUT = Path(os.environ.get("CT_PAPER_OUT", str(ROOT / "paper" / "main.pdf")))
 THRESHOLD = 0.20
@@ -66,11 +68,7 @@ FIGURE_TITLES = {
     "f4": "Market case panel (identical specification)",
 }
 
-# verify_panel.py writes the fetch audit to the canonical results tree, not to
-# the CT_OUT product directory, so the audit is read from there in both tiers.
-FETCH_REPORT = ROOT / "results" / "tables" / "t0_fetch.csv"
-
-DATA = {name: pd.read_csv(FETCH_REPORT if name == "t0_fetch" else TABLES / f"{name}.csv")
+DATA = {name: pd.read_csv(TABLES / f"{name}.csv")
         for name in list(TABLE_COLS) + ["s1_drift"]}
 
 # Regional aggregates in the Tier-2 universe; every other non-"US-" key is a
@@ -227,7 +225,10 @@ def resolve(token: str) -> str:
     if parts[0] == "count" and len(parts) == 4:
         return count_rows(parts[1], parts[2], parts[3])
     if parts[0] == "nunique" and len(parts) == 3:
-        return str(int(DATA[parts[1]][parts[2]].nunique()))
+        df = DATA.get(parts[1])
+        if df is None or parts[2] not in df.columns:
+            return "n/a"
+        return str(int(df[parts[2]].nunique()))
     if parts[0] == "drift" and len(parts) == 3:
         return drift_value("drift", parts[1], parts[2])
     if parts[0] == "drift2" and len(parts) == 3:
@@ -290,7 +291,11 @@ def table_rows(name: str, limit: int | None = None) -> tuple[list[list[str]], in
 
 
 def table_note(name: str, shown: int, total: int) -> str:
-    path = f"results/tables/{name}.csv"
+    path_obj = TABLES / f"{name}.csv"
+    try:
+        path = path_obj.relative_to(ROOT).as_posix()
+    except ValueError:
+        path = str(path_obj)
     if shown >= total:
         return f"Generated from {path}"
     return f"Showing {shown} of {total} rows; full table in {path}"
@@ -332,7 +337,25 @@ def markdown_table(block: list[str]) -> LongTable:
     return make_table(rows[0], rows[1:], narrow=len(rows[0]) <= 4)
 
 
+def check_panel_consistency() -> None:
+    """Fail the build when §5 would report two different panel sizes.
+
+    Section 5 states that cleaning keeps K of N requested series and then
+    describes the panel in T1. If those disagree the manuscript contradicts
+    itself, so a mismatch is an error rather than a warning.
+    """
+    kept = int((DATA["t0_cleaning"]["kept"].astype(str).str.strip().str.lower()
+                == "true").sum())
+    n = len(DATA["t1_series"])
+    if kept != n:
+        raise ValueError(
+            f"t0_cleaning reports {kept} kept series but t1_series has {n} rows; "
+            "the manuscript would report two different panel sizes"
+        )
+
+
 def build() -> None:
+    check_panel_consistency()
     def page(canvas, doc):
         canvas.saveState()
         canvas.setFont("Helvetica", 8)

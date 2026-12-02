@@ -8,6 +8,7 @@ import re
 from pathlib import Path
 
 import pandas as pd
+import pytest
 from pypdf import PdfReader
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,10 +27,9 @@ def test_every_token_resolves():
 
 
 def test_p2_demoted_to_heuristic():
-    # The release manuscript is built from results/tier2; the module-level
-    # DATA is Tier 1 at import, so read the Tier-2 evidence directly.
-    worst = float(pd.read_csv(ROOT / "results" / "tier2" / "tables" / "p2_validation.csv")
-                  ["rel_error"].abs().max())
+    # The module-level DATA is the Tier-2 panel, which is what the release
+    # manuscript reports.
+    worst = float(mp.DATA["p2_validation"]["rel_error"].abs().max())
     triggered = worst >= mp.THRESHOLD
     assert ("heuristic" in mp.P2_PARA) == triggered
     assert ("heuristic" in mp.P2_LIMIT) == triggered
@@ -57,10 +57,24 @@ def test_nunique_token_counts_distinct_values(monkeypatch):
     assert mp.resolve("nunique:t1_series:market") == "2"
 
 
+def test_nunique_token_falls_back_to_na(monkeypatch):
+    df = pd.DataFrame({"symbol": ["A", "B"]})
+    monkeypatch.setitem(mp.DATA, "t1_series", df)
+    assert mp.resolve("nunique:t1_series:market") == "n/a"
+    assert mp.resolve("nunique:no_such_table:market") == "n/a"
+
+
+def test_build_fails_when_panel_sizes_disagree(monkeypatch):
+    monkeypatch.setitem(mp.DATA, "t1_series", mp.DATA["t1_series"].iloc[:10])
+    with pytest.raises(ValueError, match=r"54 kept series but t1_series has 10 rows"):
+        mp.check_panel_consistency()
+
+
 def test_audit_tables_are_resolvable():
-    cleaning = pd.read_csv(ROOT / "results" / "tables" / "t0_cleaning.csv")
+    tier2 = ROOT / "results" / "tier2" / "tables"
+    cleaning = pd.read_csv(tier2 / "t0_cleaning.csv")
     assert mp.resolve("count:t0_cleaning:kept:True") == str(int(cleaning["kept"].sum()))
-    fetch = pd.read_csv(ROOT / "results" / "tables" / "t0_fetch.csv")
+    fetch = pd.read_csv(tier2 / "t0_fetch.csv")
     assert mp.resolve("count:t0_fetch:status:ok") == str(int((fetch["status"] == "ok").sum()))
 
 
