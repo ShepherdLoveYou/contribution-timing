@@ -13,5 +13,6 @@ def test_bad_tier_raises():
 
 def test_make_paper_has_one_p2_source():
     from pathlib import Path
-    src = Path("scripts/make_paper.py").read_text(encoding="utf-8")
+    root = Path(__file__).resolve().parents[1]
+    src = (root / "scripts" / "make_paper.py").read_text(encoding="utf-8")
     assert "p2_validation_tier2" not in src

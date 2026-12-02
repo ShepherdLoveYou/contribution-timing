@@ -7,7 +7,6 @@ import os
 import re
 from pathlib import Path
 
-import pandas as pd
 from pypdf import PdfReader
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,8 +25,8 @@ def test_every_token_resolves():
 
 
 def test_p2_demoted_to_heuristic():
-    worst = float(pd.read_csv(ROOT / "results" / "tables" / "p2_validation.csv")["rel_error"].abs().max())
-    triggered = worst >= 0.20
+    worst = float(mp.DATA["p2_validation"]["rel_error"].abs().max())
+    triggered = worst >= mp.THRESHOLD
     assert ("heuristic" in mp.P2_PARA) == triggered
     assert ("heuristic" in mp.P2_LIMIT) == triggered
     assert ("heuristic" in mp.P2_STATUS) == triggered

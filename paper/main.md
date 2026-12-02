@@ -204,7 +204,7 @@ Daily data use $L=200$ and monthly data use $L=10$; the two are never mixed. An 
 
 **VR(12) predictor.** The pre-specified single-variable regression of Corr on variance ratio produced coefficient {{vr:coef}} and t-statistic {{vr:tstat}}. It is reported as a failed prediction; no alternative predictor was tried.
 
-**P2 approximation.** The exact-versus-approximate comparison in `results/tables/p2_validation.csv` and `results/tables/p2_validation_tier2.csv` has a maximum relative error of {{p2:max_rel}}. Under the pre-specified threshold, P2 is {{p2:status}}.
+**P2 approximation.** The exact-versus-approximate comparison in `results/tables/p2_validation.csv` has a maximum relative error of {{p2:max_rel}}. Under the pre-specified threshold, P2 is {{p2:status}}.
 
 **Monthly $L=200$ bug.** Applying the daily moving-average length to monthly data zeroed the SPY trigger fraction and produced a spuriously large gain. Fixed by making the length a function of frequency and adding a unit test on the monthly fraction.
 
