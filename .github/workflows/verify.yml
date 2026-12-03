@@ -1,0 +1,29 @@
+name: Verify claims
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install
+        run: python -m pip install -e ".[dev]"
+
+      # The gate that would have caught the falsified robustness claims:
+      # every empirical assertion in paper/main.md resolves from a CSV.
+      - name: Manuscript claims vs committed CSVs
+        run: python -m pytest -q tests/test_manuscript_claims.py tests/test_paper.py tests/test_release_docs.py tests/test_tier2_evidence.py
+
+      # Byte-level reproduction on a different OS from where the data was generated.
+      - name: Full suite
+        run: python -m pytest -q

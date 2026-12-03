@@ -1,0 +1,10 @@
+# Text artifacts are byte-compared against regenerated output in tests and CI.
+# Force LF on every platform so a Windows checkout cannot drift into CRLF.
+*.csv  text eol=lf
+*.md   text eol=lf
+*.py   text eol=lf
+*.tex  text eol=lf
+*.yml  text eol=lf
+*.cff  text eol=lf
+*.toml text eol=lf
+*.txt  text eol=lf
