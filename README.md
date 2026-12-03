@@ -1,10 +1,9 @@
 # contribution-timing
 
-[![Verify claims](https://github.com/ShepherdLoveYou/contribution-timing/actions/workflows/verify.yml/badge.svg)](https://github.com/ShepherdLoveYou/contribution-timing/actions/workflows/verify.yml)
-![tests](https://img.shields.io/badge/tests-144%20passing-brightgreen)
+[![tests](https://img.shields.io/github/actions/workflow/status/ShepherdLoveYou/contribution-timing/verify.yml?branch=feat/decomposition-paper&label=tests)](https://github.com/ShepherdLoveYou/contribution-timing/actions/workflows/verify.yml)
 ![python](https://img.shields.io/badge/python-3.11%2B-blue)
-![license](https://img.shields.io/badge/license-MIT-yellow)
-![version](https://img.shields.io/badge/paper-v0.2.0-purple)
+[![license](https://img.shields.io/github/license/ShepherdLoveYou/contribution-timing)](LICENSE)
+[![version](https://img.shields.io/github/v/tag/ShepherdLoveYou/contribution-timing?label=paper)](https://github.com/ShepherdLoveYou/contribution-timing/tags)
 
 > **One signal. Two funding conventions. Opposite conclusions.**
 > A reproducible decomposition of why Lo (2012) and Dong (2026) disagree —
