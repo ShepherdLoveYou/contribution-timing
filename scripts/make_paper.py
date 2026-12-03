@@ -19,21 +19,31 @@ import sys
 from html import escape
 from pathlib import Path
 
+import matplotlib
 import numpy as np
 import pandas as pd
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_CENTER
+from reportlab.lib.enums import TA_CENTER, TA_RIGHT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import inch
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.cidfonts import UnicodeCIDFont
-from reportlab.platypus import (BaseDocTemplate, Frame, Image, LongTable,
-                                PageTemplate, Paragraph, Spacer, TableStyle)
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.platypus import (BaseDocTemplate, CondPageBreak, Frame, Image,
+                                KeepTogether, LongTable, PageTemplate,
+                                Paragraph, Spacer, TableStyle)
 
 import reportlab
 reportlab.rl_config.invariant = 1
 pdfmetrics.registerFont(UnicodeCIDFont("STSong-Light"))
+
+# DejaVu Serif ships with matplotlib, so the math font is available on every
+# platform the build already supports. Times-Roman cannot carry the Greek and
+# operator glyphs used in the manuscript.
+_FONT_DIR = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
+pdfmetrics.registerFont(TTFont("DejaVuSerif", str(_FONT_DIR / "DejaVuSerif.ttf")))
+pdfmetrics.registerFont(TTFont("DejaVuSerif-Italic", str(_FONT_DIR / "DejaVuSerif-Italic.ttf")))
 
 ROOT = Path(__file__).resolve().parents[1]
 # The manuscript is a Tier-2 artifact: Tier 1 holds a one-row panel and cannot
@@ -70,6 +80,25 @@ FIGURE_TITLES = {
     "f2": "Win rate by rule family (C1)",
     "f3": "Funding cost crosses zero",
     "f4": "Market case panel (identical specification)",
+}
+
+TABLE_TITLES = {
+    "t0_fetch": ("T0a", "Universe fetch audit"),
+    "t0_cleaning": ("T0b", "Cleaning decisions"),
+    "t1_series": ("T1", "Cross-section of contribution-timing improvements"),
+    "t2_factors": ("T2", "P1 factor decomposition"),
+    "t2b_dividend": ("T2b", "Price-only versus dividend-adjusted improvements"),
+    "t3_families": ("T3", "Rule-family robustness"),
+    "t4_funding": ("T4", "Funding regimes"),
+    "t5_windows": ("T5", "Alternative moving-average windows"),
+    "t6_placebo": ("T6", "Random-trigger placebo"),
+    "t7_predictor": ("T7", "Variance-ratio predictor"),
+    "s1": ("S1", "Drift and volatility grid"),
+    "s2": ("S2", "Rule-family intensity"),
+    "s3": ("S3", "Withholding grid"),
+    "s4": ("S4", "Horizon"),
+    "s5": ("S5", "Stochastic process"),
+    "p2_validation": ("P2", "Exact versus approximate funding term"),
 }
 
 DATA = {name: pd.read_csv(TABLES / f"{name}.csv")
@@ -310,18 +339,119 @@ def resolve(token: str) -> str:
     raise ValueError(f"unresolved token: {token}")
 
 
+GREEK = {
+    "alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "ε",
+    "zeta": "ζ", "eta": "η", "theta": "θ", "iota": "ι", "kappa": "κ",
+    "lambda": "λ", "mu": "μ", "nu": "ν", "xi": "ξ", "pi": "π", "rho": "ρ",
+    "sigma": "σ", "tau": "τ", "upsilon": "υ", "phi": "φ", "chi": "χ",
+    "psi": "ψ", "omega": "ω", "Gamma": "Γ", "Delta": "Δ", "Theta": "Θ",
+    "Lambda": "Λ", "Xi": "Ξ", "Pi": "Π", "Sigma": "Σ", "Phi": "Φ",
+    "Psi": "Ψ", "Omega": "Ω",
+}
+
+SYMBOLS = {
+    "in": "∈", "notin": "∉", "cdot": "·", "times": "×", "pm": "±",
+    "mp": "∓", "ge": "≥", "le": "≤", "neq": "≠", "approx": "≈",
+    "equiv": "≡", "infty": "∞", "partial": "∂", "sum": "Σ", "prod": "Π",
+    "rightarrow": "→", "to": "→", "leftarrow": "←", "ldots": "…",
+    "dots": "…", "mid": "|", "vert": "|", "quad": "    ", "qquad": "        ",
+}
+
+_GREEK_RE = re.compile(
+    "\\\\(" + "|".join(sorted(GREEK, key=len, reverse=True)) + ")"
+)
+_SYMBOL_RE = re.compile(
+    "\\\\(" + "|".join(sorted(SYMBOLS, key=len, reverse=True)) + ")"
+)
+
+
+def math_markup(expr: str) -> str:
+    """Convert the small LaTeX subset used in the manuscript to ReportLab markup.
+
+    The paper deliberately avoids a TeX dependency. Its formulas use fractions,
+    square roots, sums, Greek letters, subscripts and superscripts only, all of
+    which have direct Unicode or paragraph-markup equivalents. The conversion is
+    deterministic, so the PDF remains byte-reproducible.
+    """
+    s = expr.strip()
+    s = re.sub(r"\\tag\{([^{}]*)\}", r" (\1)", s)
+
+    # Commands with arguments. The manuscript has no nested braces inside these
+    # groups, so a bounded regex is sufficient and keeps the converter readable.
+    for _ in range(4):
+        s = re.sub(r"\\frac\{([^{}]*)\}\{([^{}]*)\}", r"(\1)/(\2)", s)
+        s = re.sub(r"\\sqrt\{([^{}]*)\}", r"√(\1)", s)
+        s = re.sub(r"\\underbrace\{([^{}]*)\}_\{[^{}]*\}", r"\1", s)
+        s = re.sub(r"\\(?:mathrm|text|operatorname)\{([^{}]*)\}", r"\1", s)
+
+    s = s.replace(r"\bar a", "ā").replace(r"\bar u", "ū")
+    s = re.sub(r"\\bar\s*\{([^{}]*)\}", "\\1\u0304", s)
+
+    # Operators before subscripts, so \sum_i becomes Σ<sub>i</sub>.
+    s = re.sub(r"\\sum_\{([^{}]+)\}", r"Σ<sub>\1</sub>", s)
+    s = re.sub(r"\\sum_([A-Za-z0-9])", r"Σ<sub>\1</sub>", s)
+    s = _GREEK_RE.sub(lambda m: GREEK[m.group(1)], s)
+    s = _SYMBOL_RE.sub(lambda m: SYMBOLS[m.group(1)], s)
+
+    s = s.replace(r"\,", " ").replace(r"\;", " ").replace(r"\:", " ")
+    s = s.replace(r"\!", "").replace(r"\left", "").replace(r"\right", "")
+    # Protect literal set braces from the final brace-stripping pass.
+    s = s.replace(r"\{", "\x01").replace(r"\}", "\x02")
+    s = s.replace(r"\%", "%").replace(r"\$", "$").replace("\\ ", " ")
+
+    # Subscripts and superscripts, including the p^* case.
+    s = re.sub(r"_\{([^{}]+)\}", r"<sub>\1</sub>", s)
+    s = re.sub(r"_([A-Za-z0-9])", r"<sub>\1</sub>", s)
+    s = re.sub(r"\^\{([^{}]+)\}", r"<super>\1</super>", s)
+    s = re.sub(r"\^([A-Za-z0-9*])", r"<super>\1</super>", s)
+
+    # Any command left over is unknown; dropping the backslash is safer than
+    # printing raw TeX in the PDF.
+    s = re.sub(r"\\([A-Za-z]+)", r"\1", s)
+    s = s.replace("{", "").replace("}", "")
+    s = s.replace("\x01", "{").replace("\x02", "}")
+    s = re.sub(r"\s+", " ", s).strip()
+
+    # Function names stay upright; variables use the italic face.
+    for word in ("Cov", "Corr", "CV", "sign", "funding cost"):
+        s = s.replace(word, f'<font face="DejaVuSerif">{word}</font>')
+    return f'<font face="DejaVuSerif-Italic">{s}</font>'
+
+
 styles = getSampleStyleSheet()
 S_TITLE = ParagraphStyle("title", parent=styles["Title"], fontSize=17, leading=21, spaceAfter=10)
-S_H1 = ParagraphStyle("h1", parent=styles["Heading1"], fontSize=12.5, leading=16, spaceBefore=12, spaceAfter=6, textColor=colors.HexColor("#16324f"))
-S_H2 = ParagraphStyle("h2", parent=styles["Heading2"], fontSize=10.5, leading=14, spaceBefore=9, spaceAfter=4, textColor=colors.HexColor("#315c8a"))
+S_H1 = ParagraphStyle("h1", parent=styles["Heading1"], fontSize=12.5, leading=16,
+                      spaceBefore=12, spaceAfter=6, keepWithNext=1,
+                      textColor=colors.HexColor("#16324f"))
+S_H2 = ParagraphStyle("h2", parent=styles["Heading2"], fontSize=10.5, leading=14,
+                      spaceBefore=9, spaceAfter=4, keepWithNext=1,
+                      textColor=colors.HexColor("#315c8a"))
 S_BODY = ParagraphStyle("body", parent=styles["BodyText"], fontSize=9.3, leading=12.8, spaceAfter=6, alignment=4)
 S_SMALL = ParagraphStyle("small", parent=styles["BodyText"], fontSize=7.5, leading=9.5, spaceAfter=3)
 S_CAPTION = ParagraphStyle("caption", parent=S_SMALL, fontSize=8, leading=10,
                            alignment=TA_CENTER, spaceBefore=2, spaceAfter=8)
+S_EQUATION = ParagraphStyle("equation", parent=S_BODY, fontName="DejaVuSerif-Italic",
+                            fontSize=10.2, leading=15, alignment=TA_CENTER,
+                            spaceBefore=5, spaceAfter=8)
+S_TABLE_CAPTION = ParagraphStyle("tablecaption", parent=S_SMALL,
+                                 fontName="Helvetica-Bold", fontSize=8.2,
+                                 leading=10.5, spaceBefore=6, spaceAfter=3)
+S_REF = ParagraphStyle("reference", parent=S_SMALL, fontSize=7.8, leading=9.8,
+                       leftIndent=0.18 * inch, firstLineIndent=-0.18 * inch,
+                       spaceAfter=2.5, splitLongWords=1)
 
 
 def inline(text: str, style=S_BODY) -> Paragraph:
     text = re.sub(r"\{\{([^}]+)\}\}", lambda m: resolve(m.group(1)), text)
+
+    # Pull math out before escaping so its markup is not turned into entities.
+    maths: list[str] = []
+
+    def stash(match: re.Match) -> str:
+        maths.append(match.group(1))
+        return f"\x00MATH{len(maths) - 1}\x00"
+
+    text = re.sub(r"\$(.+?)\$", stash, text)
     text = escape(text)
     # Helvetica has no CJK glyphs; the bundled CID font keeps the Chinese
     # thesis title in the reference list readable instead of black boxes.
@@ -329,27 +459,77 @@ def inline(text: str, style=S_BODY) -> Paragraph:
                   lambda m: f'<font face="STSong-Light">{m.group(0)}</font>', text)
     text = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", text)
     text = re.sub(r"`([^`]+)`", r'<font face="Courier">\1</font>', text)
+    for i, expr in enumerate(maths):
+        text = text.replace(f"\x00MATH{i}\x00", math_markup(expr))
     return Paragraph(text, style)
 
 
-def make_table(header: list[str], rows: list[list[str]], narrow: bool = False) -> LongTable:
-    width = 7.0 * inch
+def _col_widths(header: list[str], rows: list[list[str]], width: float) -> list[float]:
+    """Allocate column width from the longest visible cell in each column.
+
+    Equal widths were the main source of overflow: a three-column table with
+    two long prose cells gave each column 2.3 inches, so the text ran into its
+    neighbour. The weights below are deterministic and capped so one long
+    sentence cannot squeeze every numeric column to zero.
+    """
+    n = len(header)
+    weights = []
+    for j in range(n):
+        samples = [str(header[j])] + [str(r[j]) for r in rows[:80] if j < len(r)]
+        longest = max((len(re.sub(r"<[^>]+>", "", s)) for s in samples), default=1)
+        weights.append(max(4, min(40, longest)))
+    total = sum(weights) or 1
+    minimum = 0.42 * inch
+    raw = [max(minimum, width * w / total) for w in weights]
+    scale = width / sum(raw)
+    return [w * scale for w in raw]
+
+
+def make_table(header: list[str], rows: list[list[str]], narrow: bool = False,
+               markup: bool = False) -> LongTable:
+    # Match the text frame exactly; a hard-coded 7.0in table is 0.17in wider
+    # than the A4 frame with 0.72in margins and bleeds into the right margin.
+    width = A4[0] - 1.44 * inch
     n = max(len(header), 1)
-    col_widths = [width / n] * n
-    t = LongTable([header] + rows, colWidths=col_widths, repeatRows=1, hAlign="LEFT")
-    font = 7.2 if narrow else 6.2
-    t.setStyle(TableStyle([
+    col_widths = _col_widths(header, rows, width)
+
+    font = 7.8 if narrow else (7.0 if n <= 6 else 6.4)
+    leading = font + 2.1
+    body_style = ParagraphStyle(
+        "tablecell", fontName="Helvetica", fontSize=font, leading=leading,
+        spaceBefore=0, spaceAfter=0, splitLongWords=1,
+    )
+    head_style = ParagraphStyle(
+        "tablehead", parent=body_style, fontName="Helvetica-Bold",
+        textColor=colors.white,
+    )
+    numeric = set()
+    for j in range(n):
+        values = [str(r[j]) for r in rows[:20] if j < len(r)]
+        if values and all(re.fullmatch(r"[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?", v) for v in values):
+            numeric.add(j)
+
+    def cell(text: str, style: ParagraphStyle) -> Paragraph:
+        return Paragraph(str(text) if markup else escape(str(text)), style)
+
+    header_cells = [cell(h, head_style) for h in header]
+    body_cells = [[cell(c, body_style) for c in row] for row in rows]
+    t = LongTable([header_cells] + body_cells, colWidths=col_widths,
+                  repeatRows=1, hAlign="LEFT")
+    style = [
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#16324f")),
         ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-        ("FONTNAME", (0, 1), (-1, -1), "Helvetica"),
-        ("FONTSIZE", (0, 0), (-1, -1), font),
         ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#9aa7b5")),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#eef3f8")]),
         ("TOPPADDING", (0, 0), (-1, -1), 2.5),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
-    ]))
+        ("LEFTPADDING", (0, 0), (-1, -1), 4.0),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 4.0),
+    ]
+    for j in sorted(numeric):
+        style.append(("ALIGN", (j, 0), (j, -1), "RIGHT"))
+    t.setStyle(TableStyle(style))
     return t
 
 
@@ -381,8 +561,13 @@ def generated_table(name: str) -> list:
     limit = None if name == "t1_series" else 40
     rows, total = table_rows(name, limit)
     note = table_note(name, len(rows), total)
-    return [Spacer(1, 3), make_table(cols, rows, narrow=len(cols) <= 4),
-            Paragraph(note, S_SMALL), Spacer(1, 6)]
+    parts: list = [Spacer(1, 4)]
+    if name in TABLE_TITLES:
+        label, title = TABLE_TITLES[name]
+        parts.append(Paragraph(f"Table {label}. {escape(title)}", S_TABLE_CAPTION))
+    parts.extend([make_table(cols, rows, narrow=len(cols) <= 4),
+                  Paragraph(note, S_SMALL), Spacer(1, 8)])
+    return parts
 
 
 def generated_figure(name: str, width: float) -> list:
@@ -400,6 +585,14 @@ def generated_figure(name: str, width: float) -> list:
     return [Spacer(1, 6), img, caption, Spacer(1, 6)]
 
 
+def table_inline(text: str) -> str:
+    """Escape a markdown table cell and keep its bold/code emphasis."""
+    text = escape(str(text))
+    text = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", text)
+    text = re.sub(r"`([^`]+)`", r'<font face="Courier">\1</font>', text)
+    return text
+
+
 def markdown_table(block: list[str]) -> LongTable:
     rows = []
     for line in block:
@@ -407,8 +600,8 @@ def markdown_table(block: list[str]) -> LongTable:
         if all(re.fullmatch(r":?-{3,}:?", c) for c in cells):
             continue
         cells = [re.sub(r"\{\{([^}]+)\}\}", lambda m: resolve(m.group(1)), c) for c in cells]
-        rows.append(cells)
-    return make_table(rows[0], rows[1:], narrow=len(rows[0]) <= 4)
+        rows.append([table_inline(c) for c in cells])
+    return make_table(rows[0], rows[1:], narrow=len(rows[0]) <= 4, markup=True)
 
 
 def check_panel_consistency() -> None:
@@ -440,17 +633,21 @@ def build() -> None:
                           leftMargin=0.72 * inch, rightMargin=0.72 * inch,
                           topMargin=0.7 * inch, bottomMargin=0.7 * inch,
                           title="Why Studies Disagree About Buying the Dip",
-                          author="Mac Jiang")
+                          author="Jing Jiang")
     frame = Frame(doc.leftMargin, doc.bottomMargin, doc.width, doc.height, id="main")
     doc.addPageTemplates([PageTemplate(id="all", frames=[frame], onPage=page)])
 
     story: list = []
     lines = MD.read_text(encoding="utf-8").splitlines()
+    in_refs = False
     i = 0
     while i < len(lines):
         line = lines[i].strip()
         i += 1
         if not line:
+            continue
+        if line.startswith("$$") and line.endswith("$$") and len(line) > 4:
+            story.append(Paragraph(math_markup(line[2:-2]), S_EQUATION))
             continue
         m = re.fullmatch(r"\{\{TABLE:(\w+)\}\}", line)
         if m:
@@ -461,9 +658,13 @@ def build() -> None:
             story.extend(generated_figure(m.group(1), doc.width))
             continue
         if line.startswith("## "):
-            story.append(inline(line[3:], S_H1))
+            heading = line[3:].strip()
+            in_refs = heading.lower() == "references"
+            story.append(CondPageBreak(1.0 * inch))
+            story.append(inline(heading, S_H1))
             continue
         if line.startswith("### "):
+            story.append(CondPageBreak(0.9 * inch))
             story.append(inline(line[4:], S_H2))
             continue
         if line.startswith("# "):
@@ -476,7 +677,8 @@ def build() -> None:
                 i += 1
             story.extend([Spacer(1, 3), markdown_table(block), Spacer(1, 8)])
             continue
-        story.append(inline(line))
+        para = inline(line, S_REF if in_refs else S_BODY)
+        story.append(KeepTogether([para]) if in_refs else para)
 
     doc.build(story)
     print(f"wrote {OUT} ({OUT.stat().st_size} bytes)")

@@ -12,7 +12,7 @@ Contribution-Timing Rules
 
 ## Author block
 
-Mac Jiang · Independent researcher · 2026-12-02
+Jing Jiang · Alpha Crisis Lab · 2026-12-03
 
 Correspondence email:
 

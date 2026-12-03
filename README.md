@@ -303,7 +303,8 @@ python -m pytest -q tests/test_manuscript_claims.py tests/test_paper.py \
 
 ```bibtex
 @software{jiang2026contributiontiming,
-  author = {Jiang, Mac},
+  author = {Jiang, Jing},
+  organization = {Alpha Crisis Lab},
   title = {Why Studies Disagree About Buying the Dip: A Decomposition of Contribution-Timing Rules},
   version = {0.2.0},
   date-released = {2026-12-02},
