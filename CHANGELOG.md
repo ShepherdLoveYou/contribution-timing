@@ -10,10 +10,13 @@ GitHub release with the manuscript PDF attached; the repository is public and
 `CITATION.cff` points to it. The archived SSRN form fields remain in
 `docs/submission.md` for provenance only.
 
-The manuscript was rebuilt for readability: inline and display math are
-typeset instead of printed as raw LaTeX, table cells wrap with content-aware
-column widths and captions, headings no longer sit at page bottoms, and the
-reference list uses hanging indents. The rebuilt PDF is 18 pages.
+The manuscript was rebuilt on Typst (open source, Apache-2.0) instead of
+ReportLab. Math is typeset with New Computer Modern, tables use content-aware
+column widths with repeating headers and captions, headings no longer sit at
+page bottoms, and the reference list uses hanging indents. Display equations
+(P1/P2) are centred block math with upright tags. The rebuilt PDF is 15 pages.
+Builds are byte-stable through a fixed `SOURCE_DATE_EPOCH`, and CI installs
+Typst 0.15.1 before running the reproduction tests.
 
 ## v0.2.0 — 2026-12-02
 

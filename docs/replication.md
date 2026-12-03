@@ -20,8 +20,9 @@ python -m venv .venv
 .venv/Scripts/python -c "import ct; print(ct.__name__)"     # -> ct
 ```
 
-The `dev` extra installs `pytest` and `reportlab`. `reportlab` is needed only
-to build the PDF; the numerical pipeline does not use it.
+The `dev` extra installs `pytest` and `pypdf`. Building the PDF additionally
+requires [Typst](https://typst.app/) 0.15+ on `PATH`; the numerical pipeline
+does not use it.
 
 ## 2. Tier 1 — public data, theory and simulation
 
@@ -82,13 +83,18 @@ python scripts/make_paper.py          # paper/main.pdf
 ```
 
 Every numeric token in `paper/main.md` is resolved from a CSV row, so there
-are no hand-typed empirical numbers in the paper. The build is deterministic:
-`reportlab.rl_config.invariant` is set and no timestamp is embedded. Set
-`CT_OUT` to point at a different results tree. There is no `pdflatex` step;
-the target machine has no TeX installation, so the PDF is produced directly by
-ReportLab. The `.tex` fragments are kept so a LaTeX submission can be
-assembled without retyping anything. A table that a tree does not contain is
-skipped with a message rather than aborting the fragment build.
+are no hand-typed empirical numbers in the paper. `make_paper.py` renders
+`paper/main.typ` (generated, gitignored) and compiles it with Typst. The build
+is deterministic: `SOURCE_DATE_EPOCH` is fixed and Typst embeds no build
+timestamp. Set `CT_OUT` to point at a different results tree. There is no
+`pdflatex` step; Typst is the only typesetter. The `.tex` fragments from
+`make_paper_assets.py` are kept as an optional submission aid, not as the
+source of the released PDF. A table that a tree does not contain is skipped
+with a message rather than aborting the fragment build.
+
+Typst uses New Computer Modern for text and math, A4 pages, justified
+paragraphs, a repeating table header on every page, table captions above and
+figure captions below, and hanging indents in the reference list.
 
 ## 5. Verify
 

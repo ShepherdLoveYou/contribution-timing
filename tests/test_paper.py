@@ -121,9 +121,11 @@ def test_t1_prints_every_row():
     assert len(rows) == total
 
 
-def test_long_table_is_used():
-    from reportlab.platypus import LongTable
-    assert isinstance(mp.make_table(["a"], [["1"]]), LongTable)
+def test_tables_break_across_pages_with_repeating_header():
+    source = mp.typst_table(["a", "b"], [["1", "2"]])
+    assert "breakable: true" in source
+    assert "table.header" in source
+    assert "columns: 2" in source
 
 
 def test_pdf_builds_from_tier2(tmp_path):

@@ -144,7 +144,9 @@ python -m venv .venv
 ```
 
 Requires Python 3.11 or later. Dependencies are numpy, pandas, matplotlib and
-requests; `pytest` and `reportlab` are in the `dev` extra.
+requests; `pytest` and `pypdf` are in the `dev` extra. Building the PDF also
+requires [Typst](https://typst.app/) 0.15 or later on `PATH` (open source,
+Apache-2.0); no TeX distribution is needed.
 
 ## Data tiers
 
@@ -224,7 +226,7 @@ contribution-timing/
 │   ├── fetch_eodhd.py       # 72-symbol fetch, 6 workers, retry on 429/5xx
 │   ├── verify_panel.py      # builds t0_fetch.csv from the fetched JSON
 │   ├── run_all.py           # one command: all tables, figures, manifest
-│   ├── make_paper.py        # CSV tokens → paper/main.pdf (ReportLab)
+│   ├── make_paper.py        # CSV tokens → Typst source → paper/main.pdf
 │   └── make_paper_assets.py # CSVs → paper/tables/*.tex (LaTeX fragments)
 ├── tests/                   # one file per module, plus claim/reproduction gates
 ├── paper/main.md            # manuscript; every number is a {{token}}

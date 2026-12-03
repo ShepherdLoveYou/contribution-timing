@@ -5,45 +5,21 @@ which is the Tier-2 tree the release manuscript reports; the Tier-1
 ``results/tables`` copy holds a one-row panel and cannot support the text.
 
 No empirical number is typed into the manuscript: every numeric token in
-``main.md`` is resolved here from a generated CSV row. ReportLab's invariant
-mode keeps the output byte-stable. This script is used because the target
-machine has no pdflatex; LaTeX fragments are produced separately by
-``make_paper_assets.py``.
+``main.md`` is resolved here from a generated CSV. The PDF is typeset with
+Typst (open source, Apache-2.0), using New Computer Modern for text and math.
+A fixed ``SOURCE_DATE_EPOCH`` makes the binary output reproducible.
 """
 
 from __future__ import annotations
 
 import os
 import re
-import sys
-from html import escape
+import shutil
+import subprocess
 from pathlib import Path
 
-import matplotlib
 import numpy as np
 import pandas as pd
-from reportlab.lib import colors
-from reportlab.lib.enums import TA_CENTER, TA_RIGHT
-from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
-from reportlab.lib.units import inch
-from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.cidfonts import UnicodeCIDFont
-from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import (BaseDocTemplate, CondPageBreak, Frame, Image,
-                                KeepTogether, LongTable, PageTemplate,
-                                Paragraph, Spacer, TableStyle)
-
-import reportlab
-reportlab.rl_config.invariant = 1
-pdfmetrics.registerFont(UnicodeCIDFont("STSong-Light"))
-
-# DejaVu Serif ships with matplotlib, so the math font is available on every
-# platform the build already supports. Times-Roman cannot carry the Greek and
-# operator glyphs used in the manuscript.
-_FONT_DIR = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
-pdfmetrics.registerFont(TTFont("DejaVuSerif", str(_FONT_DIR / "DejaVuSerif.ttf")))
-pdfmetrics.registerFont(TTFont("DejaVuSerif-Italic", str(_FONT_DIR / "DejaVuSerif-Italic.ttf")))
 
 ROOT = Path(__file__).resolve().parents[1]
 # The manuscript is a Tier-2 artifact: Tier 1 holds a one-row panel and cannot
@@ -52,8 +28,10 @@ TABLES = ROOT / os.environ.get("CT_OUT", "results/tier2") / "tables"
 FIGURES = ROOT / os.environ.get("CT_OUT", "results/tier2") / "figures"
 MD = ROOT / "paper" / "main.md"
 OUT = Path(os.environ.get("CT_PAPER_OUT", str(ROOT / "paper" / "main.pdf")))
+TYP = ROOT / "paper" / "main.typ"
 THRESHOLD = 0.20
 REPS = 2000  # placebo draws per series, from the pre-specified design
+SOURCE_DATE_EPOCH = "1796256000"  # 2026-12-03T00:00:00Z, fixed for byte-stable PDFs
 
 TABLE_COLS = {
     "t0_fetch": ["symbol", "status", "first", "last", "rows", "bytes", "error"],
@@ -339,350 +317,377 @@ def resolve(token: str) -> str:
     raise ValueError(f"unresolved token: {token}")
 
 
-GREEK = {
-    "alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "ε",
-    "zeta": "ζ", "eta": "η", "theta": "θ", "iota": "ι", "kappa": "κ",
-    "lambda": "λ", "mu": "μ", "nu": "ν", "xi": "ξ", "pi": "π", "rho": "ρ",
-    "sigma": "σ", "tau": "τ", "upsilon": "υ", "phi": "φ", "chi": "χ",
-    "psi": "ψ", "omega": "ω", "Gamma": "Γ", "Delta": "Δ", "Theta": "Θ",
-    "Lambda": "Λ", "Xi": "Ξ", "Pi": "Π", "Sigma": "Σ", "Phi": "Φ",
-    "Psi": "Ψ", "Omega": "Ω",
+# ---------------------------------------------------------------------------
+# Markdown -> Typst rendering
+# ---------------------------------------------------------------------------
+
+_BOLD = "\x00B\x00"
+_ITAL = "\x00I\x00"
+
+# LaTeX command -> Typst math. Unknown commands degrade to their bare name
+# instead of leaking a backslash into the PDF.
+_MATH_SYMBOLS = {
+    "cdot": "dot.c", "times": "times", "in": "in", "ni": "in",
+    "ge": ">=", "geq": ">=", "le": "<=", "leq": "<=",
+    "ne": "!=", "neq": "!=", "approx": "approx", "equiv": "equiv",
+    "mu": "mu", "sigma": "sigma", "rho": "rho", "theta": "theta",
+    "pi": "pi", "epsilon": "epsilon", "delta": "delta", "gamma": "gamma",
+    "alpha": "alpha", "beta": "beta", "lambda": "lambda",
+    "sum": "sum", "prod": "prod", "infty": "oo",
+    "to": "arrow.r", "rightarrow": "arrow.r", "leftarrow": "arrow.l",
+    "hat": "hat", "vec": "vec", "tilde": "tilde",
 }
-
-SYMBOLS = {
-    "in": "∈", "notin": "∉", "cdot": "·", "times": "×", "pm": "±",
-    "mp": "∓", "ge": "≥", "le": "≤", "neq": "≠", "approx": "≈",
-    "equiv": "≡", "infty": "∞", "partial": "∂", "sum": "Σ", "prod": "Π",
-    "rightarrow": "→", "to": "→", "leftarrow": "←", "ldots": "…",
-    "dots": "…", "mid": "|", "vert": "|", "quad": "    ", "qquad": "        ",
-}
-
-_GREEK_RE = re.compile(
-    "\\\\(" + "|".join(sorted(GREEK, key=len, reverse=True)) + ")"
-)
-_SYMBOL_RE = re.compile(
-    "\\\\(" + "|".join(sorted(SYMBOLS, key=len, reverse=True)) + ")"
-)
+_SYMBOL_RE = re.compile(r"\\(" + "|".join(sorted(_MATH_SYMBOLS, key=len, reverse=True)) + r")(?![A-Za-z])")
 
 
-def math_markup(expr: str) -> str:
-    """Convert the small LaTeX subset used in the manuscript to ReportLab markup.
-
-    The paper deliberately avoids a TeX dependency. Its formulas use fractions,
-    square roots, sums, Greek letters, subscripts and superscripts only, all of
-    which have direct Unicode or paragraph-markup equivalents. The conversion is
-    deterministic, so the PDF remains byte-reproducible.
-    """
-    s = expr.strip()
-    s = re.sub(r"\\tag\{([^{}]*)\}", r" (\1)", s)
-
-    # Commands with arguments. The manuscript has no nested braces inside these
-    # groups, so a bounded regex is sufficient and keeps the converter readable.
-    for _ in range(4):
-        s = re.sub(r"\\frac\{([^{}]*)\}\{([^{}]*)\}", r"(\1)/(\2)", s)
-        s = re.sub(r"\\sqrt\{([^{}]*)\}", r"√(\1)", s)
-        s = re.sub(r"\\underbrace\{([^{}]*)\}_\{[^{}]*\}", r"\1", s)
-        s = re.sub(r"\\(?:mathrm|text|operatorname)\{([^{}]*)\}", r"\1", s)
-
-    s = s.replace(r"\bar a", "ā").replace(r"\bar u", "ū")
-    s = re.sub(r"\\bar\s*\{([^{}]*)\}", "\\1\u0304", s)
-
-    # Operators before subscripts, so \sum_i becomes Σ<sub>i</sub>.
-    s = re.sub(r"\\sum_\{([^{}]+)\}", r"Σ<sub>\1</sub>", s)
-    s = re.sub(r"\\sum_([A-Za-z0-9])", r"Σ<sub>\1</sub>", s)
-    s = _GREEK_RE.sub(lambda m: GREEK[m.group(1)], s)
-    s = _SYMBOL_RE.sub(lambda m: SYMBOLS[m.group(1)], s)
-
-    s = s.replace(r"\,", " ").replace(r"\;", " ").replace(r"\:", " ")
-    s = s.replace(r"\!", "").replace(r"\left", "").replace(r"\right", "")
-    # Protect literal set braces from the final brace-stripping pass.
-    s = s.replace(r"\{", "\x01").replace(r"\}", "\x02")
-    s = s.replace(r"\%", "%").replace(r"\$", "$").replace("\\ ", " ")
-
-    # Subscripts and superscripts, including the p^* case.
-    s = re.sub(r"_\{([^{}]+)\}", r"<sub>\1</sub>", s)
-    s = re.sub(r"_([A-Za-z0-9])", r"<sub>\1</sub>", s)
-    s = re.sub(r"\^\{([^{}]+)\}", r"<super>\1</super>", s)
-    s = re.sub(r"\^([A-Za-z0-9*])", r"<super>\1</super>", s)
-
-    # Any command left over is unknown; dropping the backslash is safer than
-    # printing raw TeX in the PDF.
-    s = re.sub(r"\\([A-Za-z]+)", r"\1", s)
-    s = s.replace("{", "").replace("}", "")
-    s = s.replace("\x01", "{").replace("\x02", "}")
-    s = re.sub(r"\s+", " ", s).strip()
-
-    # Function names stay upright; variables use the italic face.
-    for word in ("Cov", "Corr", "CV", "sign", "funding cost"):
-        s = s.replace(word, f'<font face="DejaVuSerif">{word}</font>')
-    return f'<font face="DejaVuSerif-Italic">{s}</font>'
+def _read_group(text: str, start: int) -> tuple[str, int]:
+    """Read ``{...}`` starting at ``start``; return (content, index after group)."""
+    depth = 0
+    i = start
+    while i < len(text):
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start + 1:i], i + 1
+        i += 1
+    return text[start + 1:], len(text)
 
 
-styles = getSampleStyleSheet()
-S_TITLE = ParagraphStyle("title", parent=styles["Title"], fontSize=17, leading=21, spaceAfter=10)
-S_H1 = ParagraphStyle("h1", parent=styles["Heading1"], fontSize=12.5, leading=16,
-                      spaceBefore=12, spaceAfter=6, keepWithNext=1,
-                      textColor=colors.HexColor("#16324f"))
-S_H2 = ParagraphStyle("h2", parent=styles["Heading2"], fontSize=10.5, leading=14,
-                      spaceBefore=9, spaceAfter=4, keepWithNext=1,
-                      textColor=colors.HexColor("#315c8a"))
-S_BODY = ParagraphStyle("body", parent=styles["BodyText"], fontSize=9.3, leading=12.8, spaceAfter=6, alignment=4)
-S_SMALL = ParagraphStyle("small", parent=styles["BodyText"], fontSize=7.5, leading=9.5, spaceAfter=3)
-S_CAPTION = ParagraphStyle("caption", parent=S_SMALL, fontSize=8, leading=10,
-                           alignment=TA_CENTER, spaceBefore=2, spaceAfter=8)
-S_EQUATION = ParagraphStyle("equation", parent=S_BODY, fontName="DejaVuSerif-Italic",
-                            fontSize=10.2, leading=15, alignment=TA_CENTER,
-                            spaceBefore=5, spaceAfter=8)
-S_TABLE_CAPTION = ParagraphStyle("tablecaption", parent=S_SMALL,
-                                 fontName="Helvetica-Bold", fontSize=8.2,
-                                 leading=10.5, spaceBefore=6, spaceAfter=3)
-S_REF = ParagraphStyle("reference", parent=S_SMALL, fontSize=7.8, leading=9.8,
-                       leftIndent=0.18 * inch, firstLineIndent=-0.18 * inch,
-                       spaceAfter=2.5, splitLongWords=1)
+def _braced_command(text: str, command: str, render) -> str:
+    token = "\\" + command
+    out: list[str] = []
+    i = 0
+    while True:
+        j = text.find(token, i)
+        if j < 0:
+            out.append(text[i:])
+            return "".join(out)
+        out.append(text[i:j])
+        k = j + len(token)
+        if k < len(text) and text[k] == "{":
+            arg, k = _read_group(text, k)
+            # A leading space keeps commands adjacent to a variable (d\sqrt{})
+            # from being parsed as one long identifier in Typst math.
+            out.append(" " + render(arg))
+            i = k
+        else:
+            out.append(token)
+            i = k
 
 
-def inline(text: str, style=S_BODY) -> Paragraph:
-    text = re.sub(r"\{\{([^}]+)\}\}", lambda m: resolve(m.group(1)), text)
-
-    # Pull math out before escaping so its markup is not turned into entities.
-    maths: list[str] = []
-
-    def stash(match: re.Match) -> str:
-        maths.append(match.group(1))
-        return f"\x00MATH{len(maths) - 1}\x00"
-
-    text = re.sub(r"\$(.+?)\$", stash, text)
-    text = escape(text)
-    # Helvetica has no CJK glyphs; the bundled CID font keeps the Chinese
-    # thesis title in the reference list readable instead of black boxes.
-    text = re.sub(r"[\u3400-\u4dbf\u4e00-\u9fff]+",
-                  lambda m: f'<font face="STSong-Light">{m.group(0)}</font>', text)
-    text = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", text)
-    text = re.sub(r"`([^`]+)`", r'<font face="Courier">\1</font>', text)
-    for i, expr in enumerate(maths):
-        text = text.replace(f"\x00MATH{i}\x00", math_markup(expr))
-    return Paragraph(text, style)
+# Typst parses adjacent letters as one identifier; LaTeX allows products such
+# as ``dp`` to be written without a space. Protect function names and quoted
+# strings, then separate the remaining single-letter variables.
+_MATH_WORDS = [
+    "overline", "upright", "operatorname", "frac", "sqrt", "thin", "med",
+    "sum", "prod", "times", "dot", "hat", "vec", "tilde", "approx", "equiv",
+    "arrow", "alpha", "beta", "gamma", "delta", "epsilon", "lambda",
+    "sigma", "rho", "theta", "mu", "pi", "oo", "in",
+]
 
 
-def _col_widths(header: list[str], rows: list[list[str]], width: float) -> list[float]:
-    """Allocate column width from the longest visible cell in each column.
+def _space_identifiers(expr: str) -> str:
+    keep: list[str] = []
 
-    Equal widths were the main source of overflow: a three-column table with
-    two long prose cells gave each column 2.3 inches, so the text ran into its
-    neighbour. The weights below are deterministic and capped so one long
-    sentence cannot squeeze every numeric column to zero.
-    """
-    n = len(header)
-    weights = []
-    for j in range(n):
-        samples = [str(header[j])] + [str(r[j]) for r in rows[:80] if j < len(r)]
-        longest = max((len(re.sub(r"<[^>]+>", "", s)) for s in samples), default=1)
-        weights.append(max(4, min(40, longest)))
-    total = sum(weights) or 1
-    minimum = 0.42 * inch
-    raw = [max(minimum, width * w / total) for w in weights]
-    scale = width / sum(raw)
-    return [w * scale for w in raw]
+    def protect(match: re.Match) -> str:
+        keep.append(match.group(0))
+        return f"\x00K{len(keep) - 1}\x00"
 
-
-def make_table(header: list[str], rows: list[list[str]], narrow: bool = False,
-               markup: bool = False) -> LongTable:
-    # Match the text frame exactly; a hard-coded 7.0in table is 0.17in wider
-    # than the A4 frame with 0.72in margins and bleeds into the right margin.
-    width = A4[0] - 1.44 * inch
-    n = max(len(header), 1)
-    col_widths = _col_widths(header, rows, width)
-
-    font = 7.8 if narrow else (7.0 if n <= 6 else 6.4)
-    leading = font + 2.1
-    body_style = ParagraphStyle(
-        "tablecell", fontName="Helvetica", fontSize=font, leading=leading,
-        spaceBefore=0, spaceAfter=0, splitLongWords=1,
-    )
-    head_style = ParagraphStyle(
-        "tablehead", parent=body_style, fontName="Helvetica-Bold",
-        textColor=colors.white,
-    )
-    numeric = set()
-    for j in range(n):
-        values = [str(r[j]) for r in rows[:20] if j < len(r)]
-        if values and all(re.fullmatch(r"[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?", v) for v in values):
-            numeric.add(j)
-
-    def cell(text: str, style: ParagraphStyle) -> Paragraph:
-        return Paragraph(str(text) if markup else escape(str(text)), style)
-
-    header_cells = [cell(h, head_style) for h in header]
-    body_cells = [[cell(c, body_style) for c in row] for row in rows]
-    t = LongTable([header_cells] + body_cells, colWidths=col_widths,
-                  repeatRows=1, hAlign="LEFT")
-    style = [
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#16324f")),
-        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#9aa7b5")),
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#eef3f8")]),
-        ("TOPPADDING", (0, 0), (-1, -1), 2.5),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
-        ("LEFTPADDING", (0, 0), (-1, -1), 4.0),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 4.0),
-    ]
-    for j in sorted(numeric):
-        style.append(("ALIGN", (j, 0), (j, -1), "RIGHT"))
-    t.setStyle(TableStyle(style))
-    return t
+    expr = re.sub(r'"[^"]*"', protect, expr)
+    # A custom boundary is required: regex \\b treats '_' as a word character,
+    # so \sum_i would otherwise lose the protected "sum" token.
+    pattern = (r"(?<![A-Za-z])(" + "|".join(sorted(_MATH_WORDS, key=len, reverse=True))
+               + r")(?![A-Za-z])")
+    expr = re.sub(pattern, protect, expr)
+    previous = None
+    while previous != expr:
+        previous = expr
+        expr = re.sub(r"([A-Za-z])([A-Za-z])", r"\1 \2", expr)
+    for i, value in enumerate(keep):
+        expr = expr.replace(f"\x00K{i}\x00", value)
+    return expr
 
 
-def table_rows(name: str, limit: int | None = None) -> tuple[list[list[str]], int]:
-    """Formatted cells for a table, plus the full row count before any limit."""
-    df = DATA[name]
-    cols = [c for c in TABLE_COLS[name] if c in df.columns]
-    cells = [[fmt(v) for v in row] for row in df[cols].itertuples(index=False, name=None)]
-    total = len(cells)
-    if limit is not None:
-        cells = cells[:limit]
-    return cells, total
+def tex_to_typst(expr: str) -> str:
+    """Translate the small LaTeX subset used in main.md into Typst math."""
+    tag = ""
+    m = re.search(r"\\tag\{([^}]*)\}", expr)
+    if m:
+        tag = ' quad upright("(' + m.group(1) + ')")'
+        expr = expr[:m.start()] + expr[m.end():]
+
+    # A small scanner is clearer than nested regex for the two-group command.
+    def _fractions(text: str) -> str:
+        out: list[str] = []
+        i = 0
+        while True:
+            j = text.find("\\frac", i)
+            if j < 0:
+                out.append(text[i:])
+                return "".join(out)
+            out.append(text[i:j])
+            k = j + 5
+            if k < len(text) and text[k] == "{":
+                num, k = _read_group(text, k)
+                if k < len(text) and text[k] == "{":
+                    den, k = _read_group(text, k)
+                    out.append(f"frac({num}, {den})")
+                    i = k
+                else:
+                    out.append("\\frac"); i = j + 5
+            else:
+                out.append("\\frac"); i = j + 5
+
+    expr = _fractions(expr)
+    expr = _braced_command(expr, "sqrt", lambda a: f"sqrt({a})")
+    expr = _braced_command(expr, "overline", lambda a: f"overline({a})")
+    expr = _braced_command(expr, "bar", lambda a: f"overline({a})")
+    expr = _braced_command(expr, "mathrm", lambda a: f'upright("{a}")')
+    expr = _braced_command(expr, "operatorname", lambda a: f'upright("{a}")')
+    expr = _braced_command(expr, "text", lambda a: f'"{a}"')
+    expr = re.sub(r"\\bar\s+([A-Za-z])", r" overline(\1)", expr)
+    expr = expr.replace(r"\left", "").replace(r"\right", "")
+    expr = expr.replace(r"\{", "{").replace(r"\}", "}")
+    expr = expr.replace(r"\,", "thin").replace(r"\;", "med").replace(r"\:", "med")
+    expr = expr.replace(r"\!", "")
+    expr = expr.replace(r"\_", "_")
+    expr = _SYMBOL_RE.sub(lambda m: " " + _MATH_SYMBOLS[m.group(1)] + " ", expr)
+    expr = re.sub(r"\\([A-Za-z]+)", r"\1", expr)
+    expr = _space_identifiers(expr)
+    expr = re.sub(r"\s+", " ", expr).strip()
+    return expr + tag
 
 
-def table_note(name: str, shown: int, total: int) -> str:
-    path_obj = TABLES / f"{name}.csv"
-    try:
-        path = path_obj.relative_to(ROOT).as_posix()
-    except ValueError:
-        path = str(path_obj)
-    if shown >= total:
-        return f"Generated from {path}"
-    return f"Showing {shown} of {total} rows; full table in {path}"
-
-
-def generated_table(name: str) -> list:
-    df = DATA[name]
-    cols = [c for c in TABLE_COLS[name] if c in df.columns]
-    limit = None if name == "t1_series" else 40
-    rows, total = table_rows(name, limit)
-    note = table_note(name, len(rows), total)
-    parts: list = [Spacer(1, 4)]
-    if name in TABLE_TITLES:
-        label, title = TABLE_TITLES[name]
-        parts.append(Paragraph(f"Table {label}. {escape(title)}", S_TABLE_CAPTION))
-    parts.extend([make_table(cols, rows, narrow=len(cols) <= 4),
-                  Paragraph(note, S_SMALL), Spacer(1, 8)])
-    return parts
-
-
-def generated_figure(name: str, width: float) -> list:
-    if name not in FIGURE_TITLES:
-        raise ValueError(f"unknown figure: {name}")
-    path = FIGURES / f"{name}.png"
-    if not path.is_file():
-        raise FileNotFoundError(path)
-    img = Image(str(path))
-    scale = width / img.imageWidth
-    img.drawWidth = width
-    img.drawHeight = img.imageHeight * scale
-    img.hAlign = "CENTER"
-    caption = Paragraph(f"Figure F{name[1:]}. {escape(FIGURE_TITLES[name])}", S_CAPTION)
-    return [Spacer(1, 6), img, caption, Spacer(1, 6)]
-
-
-def table_inline(text: str) -> str:
-    """Escape a markdown table cell and keep its bold/code emphasis."""
-    text = escape(str(text))
-    text = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", text)
-    text = re.sub(r"`([^`]+)`", r'<font face="Courier">\1</font>', text)
+def typst_escape(text: str) -> str:
+    """Escape Typst markup metacharacters in ordinary prose."""
+    for ch in ("\\", "#", "<", ">", "[", "]", "@", "_"):
+        text = text.replace(ch, "\\" + ch)
     return text
 
 
-def markdown_table(block: list[str]) -> LongTable:
+def inline(text: str) -> str:
+    """Render inline Markdown (code, math, bold, italic) as Typst markup."""
+    text = re.sub(r"\{\{([^}]+)\}\}", lambda m: resolve(m.group(1)), text)
+    # Protect code spans and math before emphasis conversion, so a bold phrase
+    # containing an equation (e.g. **Monthly $L=200$ bug.**) still works.
+    protected: list[str] = []
+
+    def _protect(match: re.Match) -> str:
+        protected.append(match.group(0))
+        return f"\x00P{len(protected) - 1}\x00"
+
+    text = re.sub(r"`[^`]*`|\$[^$]*\$", _protect, text)
+    bit = re.sub(r"\*\*(.+?)\*\*", _BOLD + r"\1" + _BOLD, text)
+    bit = re.sub(r"(?<!\*)\*([^*]+)\*(?!\*)", _ITAL + r"\1" + _ITAL, bit)
+    bit = typst_escape(bit)
+    bit = bit.replace(_BOLD, "*").replace(_ITAL, "_")
+    for i, value in enumerate(protected):
+        rendered = value if value.startswith("`") else "$" + tex_to_typst(value[1:-1]) + "$"
+        bit = bit.replace(f"\x00P{i}\x00", rendered)
+    return bit
+
+
+def typst_table(header: list[str], rows: list[list[str]]) -> str:
+    """A breakable Typst table with a repeating header and numeric alignment."""
+    n = max(len(header), 1)
+    align: list[str] = []
+    for j in range(n):
+        values = [str(r[j]).strip() for r in rows if j < len(r)]
+        numeric = bool(values) and all(re.fullmatch(r"-?[\d,.]+(?:[eE][+-]?\d+)?", v) for v in values)
+        align.append("right" if numeric else "left")
+    lines = [
+        "#block(breakable: true, above: 0.9em, below: 0.5em)[",
+        "  #set text(size: 8pt)",
+        "  #table(",
+        f"    columns: {n},",
+        "    inset: (x: 5pt, y: 3pt),",
+        "    align: (" + ", ".join(align) + "),",
+        "    stroke: none,",
+        "    table.hline(stroke: 0.8pt),",
+        "    table.header(" + ", ".join("[" + inline(str(h)) + "]" for h in header) + "),",
+        "    table.hline(stroke: 0.4pt),",
+    ]
+    for row in rows:
+        cells = []
+        for j in range(n):
+            cells.append("[" + inline(str(row[j])) + "]" if j < len(row) else "[]")
+        lines.append("    " + ", ".join(cells) + ",")
+    lines += ["    table.hline(stroke: 0.8pt),", "  )", "]"]
+    return "\n".join(lines)
+
+
+def table_rows(name: str, limit: int | None = None) -> tuple[list[list[str]], int]:
+    df = DATA[name]
+    cols = [c for c in TABLE_COLS[name] if c in df.columns]
+    rows = [[fmt(row[c]) for c in cols] for _, row in df.iterrows()]
+    total = len(rows)
+    return (rows[:limit] if limit is not None else rows), total
+
+
+def table_note(name: str, shown: int, total: int) -> str:
+    if shown == total:
+        return f"Source: results/tier2/tables/{name}.csv (all {total} rows)."
+    return (f"Source: results/tier2/tables/{name}.csv ({shown} of {total} rows shown; "
+            "the full table is in the repository).")
+
+
+def generated_table(name: str) -> str:
+    cols = [c for c in TABLE_COLS[name] if c in DATA[name].columns]
+    limit = None if name == "t1_series" else 40
+    rows, total = table_rows(name, limit)
+    code, title = TABLE_TITLES[name]
+    caption = ("#block(above: 1.1em, below: 0.2em)[#text(size: 9pt, weight: \"bold\", "
+               f"fill: rgb(\"#16324f\"))[Table {code}. {inline(title)}]]")
+    note = ("#block(above: 0.2em, below: 0.7em)[#text(size: 7.5pt, fill: rgb(\"#555555\"))["
+            + inline(table_note(name, len(rows), total)) + "]]")
+    return "\n".join([caption, typst_table(cols, rows), note])
+
+
+def generated_figure(name: str) -> str:
+    path = FIGURES / f"{name}.png"
+    rel = os.path.relpath(path, TYP.parent).replace("\\", "/")
+    return ('#figure(image("' + rel + '", width: 100%), '
+            f'caption: [Figure F{name[1:]}. {inline(FIGURE_TITLES[name])}])')
+
+
+def markdown_table(block: list[str]) -> str:
     rows = []
     for line in block:
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
         if all(re.fullmatch(r":?-{3,}:?", c) for c in cells):
             continue
-        cells = [re.sub(r"\{\{([^}]+)\}\}", lambda m: resolve(m.group(1)), c) for c in cells]
-        rows.append([table_inline(c) for c in cells])
-    return make_table(rows[0], rows[1:], narrow=len(rows[0]) <= 4, markup=True)
+        rows.append(cells)
+    return typst_table(rows[0], rows[1:])
 
 
 def check_panel_consistency() -> None:
-    """Fail the build when §5 would report two different panel sizes.
+    """A PDF that reports 54 series must be built from a 54-row panel."""
+    expected = int(DATA["t0_cleaning"]["kept"].sum())
+    actual = len(DATA["t1_series"])
+    if actual != expected:
+        raise ValueError(f"{expected} kept series but t1_series has {actual} rows")
 
-    Section 5 states that cleaning keeps K of N requested series and then
-    describes the panel in T1. If those disagree the manuscript contradicts
-    itself, so a mismatch is an error rather than a warning.
-    """
-    kept = int((DATA["t0_cleaning"]["kept"].astype(str).str.strip().str.lower()
-                == "true").sum())
-    n = len(DATA["t1_series"])
-    if kept != n:
-        raise ValueError(
-            f"t0_cleaning reports {kept} kept series but t1_series has {n} rows; "
-            "the manuscript would report two different panel sizes"
-        )
+
+PREAMBLE = """\
+#set page(paper: "a4", margin: (x: 2.3cm, y: 2.2cm), numbering: "1")
+#set text(font: "New Computer Modern", size: 10pt, lang: "en")
+#set par(justify: true, leading: 0.64em, spacing: 0.9em)
+#show heading.where(level: 1): it => block(above: 1.4em, below: 0.55em)[
+  #text(size: 12.5pt, weight: "bold", fill: rgb("#16324f"))[#it.body]
+]
+#show heading.where(level: 2): it => block(above: 1.05em, below: 0.4em)[
+  #text(size: 10.8pt, weight: "bold", fill: rgb("#315c8a"))[#it.body]
+]
+#set figure(gap: 0.8em)
+#show figure.caption: it => [#text(size: 8.5pt, fill: rgb("#333333"))[#it.body]]
+"""
+
+
+def render_typst() -> str:
+    """Convert main.md into a Typst source document."""
+    check_panel_consistency()
+    lines = MD.read_text(encoding="utf-8").splitlines()
+    out: list[str] = [PREAMBLE]
+    i = 0
+    in_refs = False
+    in_front = True
+    title_done = False
+    while i < len(lines):
+        line = lines[i].rstrip()
+        if not line:
+            i += 1
+            continue
+
+        # Display math.
+        if line.startswith("$$") and line.endswith("$$") and len(line) > 4:
+            # Typst block equations use a single $ pair on its own line.
+            out.append("$ " + tex_to_typst(line[2:-2]) + " $")
+            i += 1
+            continue
+
+        # Markdown tables.
+        if line.startswith("|"):
+            block = []
+            while i < len(lines) and lines[i].lstrip().startswith("|"):
+                block.append(lines[i])
+                i += 1
+            out.append(markdown_table(block))
+            continue
+
+        # Title block.
+        if line.startswith("# ") and not title_done:
+            title_done = True
+            out.append("#align(center)[\n  #v(0.4em)\n  #text(size: 17pt, weight: \"bold\", "
+                       f"fill: rgb(\"#16324f\"))[{inline(line[2:])}]\n]")
+            i += 1
+            continue
+
+        # Headings.
+        if line.startswith("## "):
+            in_front = False
+            heading = line[3:]
+            in_refs = heading.strip().lower() == "references"
+            out.append("= " + inline(heading))
+            i += 1
+            continue
+        if line.startswith("### "):
+            out.append("== " + inline(line[4:]))
+            i += 1
+            continue
+
+        # Figure/table tokens may share one line; emit each as a block.
+        token_parts = re.split(r"(\{\{(?:TABLE|FIGURE):[^}]+\}\})", line)
+        if any(p.startswith("{{") for p in token_parts):
+            for part in token_parts:
+                part = part.strip()
+                if not part:
+                    continue
+                mt = re.fullmatch(r"\{\{TABLE:(\w+)\}\}", part)
+                mf = re.fullmatch(r"\{\{FIGURE:(\w+)\}\}", part)
+                if mt:
+                    out.append(generated_table(mt.group(1)))
+                elif mf:
+                    out.append(generated_figure(mf.group(1)))
+                else:
+                    out.append("#par[" + inline(part) + "]")
+            i += 1
+            continue
+
+        # Metadata lines on the title page.
+        if in_front:
+            out.append("#align(center)[#text(size: 9.2pt, fill: rgb(\"#444444\"))["
+                       + inline(line) + "]]")
+            i += 1
+            if line.startswith("Open-access working paper"):
+                out.append("#v(1.0em)")
+            continue
+
+        body = inline(line)
+        out.append(("#par(hanging-indent: 1.1em, leading: 0.62em)[" + body + "]")
+                   if in_refs else body)
+        i += 1
+
+    return "\n\n".join(out) + "\n"
 
 
 def build() -> None:
-    check_panel_consistency()
-    def page(canvas, doc):
-        canvas.saveState()
-        canvas.setFont("Helvetica", 8)
-        canvas.drawCentredString(A4[0] / 2, 0.45 * inch, f"{doc.page}")
-        canvas.restoreState()
-
-    doc = BaseDocTemplate(str(OUT), pagesize=A4,
-                          leftMargin=0.72 * inch, rightMargin=0.72 * inch,
-                          topMargin=0.7 * inch, bottomMargin=0.7 * inch,
-                          title="Why Studies Disagree About Buying the Dip",
-                          author="Jing Jiang")
-    frame = Frame(doc.leftMargin, doc.bottomMargin, doc.width, doc.height, id="main")
-    doc.addPageTemplates([PageTemplate(id="all", frames=[frame], onPage=page)])
-
-    story: list = []
-    lines = MD.read_text(encoding="utf-8").splitlines()
-    in_refs = False
-    i = 0
-    while i < len(lines):
-        line = lines[i].strip()
-        i += 1
-        if not line:
-            continue
-        if line.startswith("$$") and line.endswith("$$") and len(line) > 4:
-            story.append(Paragraph(math_markup(line[2:-2]), S_EQUATION))
-            continue
-        m = re.fullmatch(r"\{\{TABLE:(\w+)\}\}", line)
-        if m:
-            story.extend(generated_table(m.group(1)))
-            continue
-        m = re.fullmatch(r"\{\{FIGURE:(\w+)\}\}", line)
-        if m:
-            story.extend(generated_figure(m.group(1), doc.width))
-            continue
-        if line.startswith("## "):
-            heading = line[3:].strip()
-            in_refs = heading.lower() == "references"
-            story.append(CondPageBreak(1.0 * inch))
-            story.append(inline(heading, S_H1))
-            continue
-        if line.startswith("### "):
-            story.append(CondPageBreak(0.9 * inch))
-            story.append(inline(line[4:], S_H2))
-            continue
-        if line.startswith("# "):
-            story.append(inline(line[2:], S_TITLE))
-            continue
-        if line.startswith("|"):
-            block = [line]
-            while i < len(lines) and lines[i].strip().startswith("|"):
-                block.append(lines[i].strip())
-                i += 1
-            story.extend([Spacer(1, 3), markdown_table(block), Spacer(1, 8)])
-            continue
-        para = inline(line, S_REF if in_refs else S_BODY)
-        story.append(KeepTogether([para]) if in_refs else para)
-
-    doc.build(story)
-    print(f"wrote {OUT} ({OUT.stat().st_size} bytes)")
+    """Render the Typst source and compile it to a byte-stable PDF."""
+    typst = shutil.which("typst")
+    if not typst:
+        raise RuntimeError("typst is required to build paper/main.pdf")
+    env = {**os.environ, "SOURCE_DATE_EPOCH": SOURCE_DATE_EPOCH}
+    source = render_typst()
+    TYP.write_text(source, encoding="utf-8")
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run([typst, "compile", "--root", str(ROOT), str(TYP), str(OUT)],
+                   check=True, env=env, timeout=300)
+    if not OUT.is_file() or OUT.stat().st_size < 10_000:
+        raise RuntimeError(f"PDF build produced no usable output: {OUT}")
 
 
 if __name__ == "__main__":
-    raise SystemExit(build() or 0)
+    check_panel_consistency()
+    build()
+    print(f"Wrote {OUT}")
