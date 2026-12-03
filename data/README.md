@@ -36,7 +36,9 @@ prices are not shipped. The universe lists 72 symbols and all 72 returned a
 valid history; cleaning keeps 54 and drops 18. `results/tier2/tables/t0_fetch.csv`
 records each symbol's status, first and last date, row count and byte size;
 `results/tier2/tables/t0_cleaning.csv` records every keep and drop with its
-reason. No series was backfilled, interpolated or fabricated.
+reason. No series was backfilled, interpolated or fabricated. The `status`
+field in `t0_fetch.csv` records whether a fetch produced a readable JSON
+history (`ok`), not the HTTP status code returned by the vendor.
 
 ## Known data problems
 

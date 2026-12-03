@@ -93,7 +93,7 @@ skipped with a message rather than aborting the fragment build.
 ## 5. Verify
 
 ```bash
-.venv/Scripts/pytest -q                 # 138 passed
+.venv/Scripts/pytest -q                 # 144 passed
 ```
 
 The suite checks the P1 identity to `1e-12`, the C1 sign corollary, cleaning

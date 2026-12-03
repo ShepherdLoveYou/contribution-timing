@@ -13,11 +13,13 @@ why it was thin is withdrawn.
 - **v0.1.0 misattributed a model-API error to the data vendor.** The
   manuscript, `README.md` and `docs/replication.md` stated that the Tier-2
   panel held only three series because the EODHD API was rate-limited. That
-  was false. The HTTP 429 that interrupted the build came from the
-  WorkBuddy model API — its payload carried a request id and suggested
-  switching models — and was misattributed to EODHD, then written into the
-  paper as a data limitation. The EODHD token was returning HTTP 200 for the
-  named symbols throughout.
+  was false: the correction remains, but its forensic detail is the author's
+  account. The author reports that the HTTP 429 that interrupted the build
+  came from the WorkBuddy model API, with a payload carrying a request id and
+  suggesting switching models; no such payload is archived in the tree, so
+  those details are not independently verifiable. The author likewise reports
+  that the EODHD token returned HTTP 200 for the named symbols throughout; the
+  committed audit records a valid JSON history for all 72 symbols.
 - **Full fetch.** `scripts/fetch_eodhd.py` was run over the complete
   72-symbol universe. `results/tier2/tables/t0_fetch.csv` records 72 symbols
   requested and 72 returning a valid history, with no symbol backfilled.

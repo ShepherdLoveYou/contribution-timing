@@ -131,6 +131,71 @@ def count_rows(table: str, col: str, value: str) -> str:
     return str(int((df[col].astype(str).str.strip() == value.strip()).sum()))
 
 
+def filtered_cell(table: str, filters: list[tuple[str, str]], col: str) -> str:
+    """Formatted value for the row matching all key/value filters.
+
+    Used where a table has more than one row per symbol (for example the two
+    return conventions in T2b or the five rule families in T3). A missing
+    table, filter column or output column falls back to ``n/a``.
+    """
+    df = DATA.get(table)
+    if df is None or col not in df.columns:
+        return "n/a"
+    if any(key not in df.columns for key, _ in filters):
+        return "n/a"
+    mask = pd.Series(True, index=df.index)
+    for key, value in filters:
+        mask &= df[key].astype(str).str.strip() == value.strip()
+    rows = df.loc[mask, col]
+    if rows.empty:
+        return "n/a"
+    return fmt(rows.iloc[0])
+
+
+def _dividend_pairs() -> dict[str, tuple[float, float]]:
+    """Symbol -> (price improvement, adjusted improvement) from T2b."""
+    df = DATA.get("t2b_dividend")
+    if df is None or not {"symbol", "convention", "improvement"}.issubset(df.columns):
+        return {}
+    pairs: dict[str, tuple[float, float]] = {}
+    for symbol, group in df.groupby("symbol"):
+        price = group.loc[group["convention"].astype(str).str.strip() == "price", "improvement"]
+        adj = group.loc[group["convention"].astype(str).str.strip() == "adj", "improvement"]
+        if not price.empty and not adj.empty:
+            pairs[symbol] = (float(price.iloc[0]), float(adj.iloc[0]))
+    return pairs
+
+
+def count_if(table: str, condition: str) -> str:
+    """Count pairs or symbols satisfying a named, CSV-derived condition.
+
+    A table that a results tree does not contain counts as zero, matching the
+    Tier-1 fallback of ``cell``/``count``/``nunique``. An unknown condition is
+    a manuscript bug and fails loudly instead of printing a silent zero.
+    """
+    if table == "t2b_dividend":
+        pairs = _dividend_pairs()
+        tests = {
+            "sign_flip": lambda p, a: (p > 0) != (a > 0),
+            "adj_lt_price": lambda p, a: a < p,
+            "adj_gt_price": lambda p, a: a > p,
+            "adj_eq_price": lambda p, a: a == p,
+            "adj_ge_price": lambda p, a: a >= p,
+        }
+        if condition not in tests:
+            raise ValueError(f"unknown countif condition: {table}:{condition}")
+        return str(sum(1 for p, a in pairs.values() if tests[condition](p, a)))
+    if table == "t3_families" and condition == "sign_flip_symbols":
+        df = DATA.get("t3_families")
+        if df is None or not {"symbol", "improvement"}.issubset(df.columns):
+            return "0"
+        return str(int(sum(
+            len(set((group["improvement"].astype(float) > 0).tolist())) > 1
+            for _, group in df.groupby("symbol")
+        )))
+    raise ValueError(f"unknown countif condition: {table}:{condition}")
+
+
 def market_count(kind: str) -> str:
     """Distinct market keys, split into national, regional and US sector keys."""
     markets = set(DATA["t1_series"]["market"].astype(str))
@@ -228,6 +293,11 @@ def resolve(token: str) -> str:
         return cell_value(parts[1], parts[2], parts[3])
     if parts[0] == "count" and len(parts) == 4:
         return count_rows(parts[1], parts[2], parts[3])
+    if parts[0] == "countif" and len(parts) == 3:
+        return count_if(parts[1], parts[2])
+    if parts[0] == "cellif" and len(parts) >= 5 and len(parts) % 2 == 1:
+        filters = [(parts[i], parts[i + 1]) for i in range(2, len(parts) - 2, 2)]
+        return filtered_cell(parts[1], filters, parts[-1])
     if parts[0] == "nunique" and len(parts) == 3:
         df = DATA.get(parts[1])
         if df is None or parts[2] not in df.columns:

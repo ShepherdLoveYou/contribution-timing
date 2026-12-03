@@ -31,6 +31,11 @@ improvement is 0.0384 and 4 series are negative, while at the median the
 funding term under withholding more than offsets the gain. The paper closes
 with the assumptions under which each published conclusion is correct.
 
+The three figures in that paragraph (54, 0.0384, 4) are rounded measured values
+from `results/tier2/tables/t1_series.csv`. The PDF renders them from CSV tokens;
+this plain-text upload copy is typed and must be rechecked against that CSV if
+the panel is regenerated.
+
 ## JEL classification
 
 JEL codes: G11, G12, D14.

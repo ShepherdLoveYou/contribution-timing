@@ -133,12 +133,15 @@ bug that produced a wrong number, the discarded series and the coverage limit.
 
 5. **The rate-limit claim (corrected in v0.2.0).** v0.1.0 stated that the
    Tier-2 panel held three series because the EODHD API was rate-limited.
-   That was false: the HTTP 429 came from the model API, carried a request id
-   and suggested switching models, and was misattributed to EODHD. The
-   universe was then fetched in full — 72 symbols requested, 72 returned,
-   54 kept, 18 dropped by cleaning — and the cross-section recomputed. The
-   paper's Appendix C and `CHANGELOG.md` record the correction; no release
-   document repeats the old account.
+   That was false. The author's account attributes the HTTP 429 to the model
+   API with a payload carrying a request id and suggesting switching models;
+   that payload is not archived in the tree, so it is reported as the author's
+   account rather than a verified artifact. The author likewise reports that
+   EODHD returned HTTP 200 for the named symbols. The universe was then
+   fetched in full — 72 symbols requested, 72 returned with a valid JSON
+   history, 54 kept, 18 dropped by cleaning — and the cross-section
+   recomputed. The paper's Appendix C and `CHANGELOG.md` record the
+   correction; no release document repeats the old account.
 
 ## Licence
 
