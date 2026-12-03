@@ -1,5 +1,19 @@
 # contribution-timing
 
+[![Verify claims](https://github.com/ShepherdLoveYou/contribution-timing/actions/workflows/verify.yml/badge.svg)](https://github.com/ShepherdLoveYou/contribution-timing/actions/workflows/verify.yml)
+![tests](https://img.shields.io/badge/tests-144%20passing-brightgreen)
+![python](https://img.shields.io/badge/python-3.11%2B-blue)
+![license](https://img.shields.io/badge/license-MIT-yellow)
+![version](https://img.shields.io/badge/paper-v0.2.0-purple)
+
+> **One signal. Two funding conventions. Opposite conclusions.**
+> A reproducible decomposition of why Lo (2012) and Dong (2026) disagree —
+> with every number in the paper resolved from a committed CSV.
+
+| **54** | **0.0384** | **6.6147** | **144** |
+|:---:|:---:|:---:|:---:|
+| series in the panel | median gain | P2 relative error | passing tests |
+
 A reproducible decomposition of contribution-timing rules against
 equal-weighted dollar-cost averaging, with the code and generated evidence for
 the SSRN working paper *Why Studies Disagree About Buying the Dip*. The paper's
@@ -9,6 +23,20 @@ versus withholding cash until a drawdown trigger. A covariance identity
 separates the terminal-wealth gain into a reallocation term and a funding term,
 and this repository lets a reader reproduce every reported number from the
 committed CSVs.
+
+## Contents
+
+- [What this is](#what-this-is)
+- [What the paper finds](#what-the-paper-finds)
+- [Install](#install)
+- [Data tiers](#data-tiers)
+- [Evidence map](#evidence-map) — [tables](#tables) · [figures](#figures)
+- [Code map](#code-map)
+- [Reproducing](#reproducing)
+- [Verification](#verification)
+- [Citation](#citation)
+- [What did not work](#what-did-not-work)
+- [Licence](#licence)
 
 ## What this is
 
@@ -36,15 +64,31 @@ things with the money not spent today.
 | Benchmark | Equal-weighted DCA on the same total budget | Equal-weighted DCA on the same total budget |
 | Published verdict | Contrarian rules win on roughly four fifths of paths | No rule beats monthly DCA |
 
+```mermaid
+flowchart LR
+    S["Same signal:<br/>buy more below the moving average"]
+    S -->|"spend it later<br/>in the same budget"| L["Reallocate<br/>(Lo 2012)"]
+    S -->|"hold it in cash<br/>until a trigger"| D["Withhold<br/>(Dong 2026)"]
+    L --> P1["P1: gain = Corr × CV × CV<br/>sign follows the signal"]
+    D --> FP["gain − funding term<br/>idle capital loses to equity"]
+    P1 --> W["Contrarian rules win"]
+    FP --> LOSE["No rule beats DCA"]
+```
+
+The fork is not in the signal — it is in what happens to the unspent dollar.
+
 **P1 — the covariance identity.** For any contribution schedule a_i against
 prices P_i, writing u_i = 1/P_i for units bought per dollar, the terminal
 wealth ratio against equal-weighted DCA decomposes exactly:
 
 ```
-M/M0 - 1 = Cov(a,u) / (mean(a) mean(u)) = Corr(a,u) × CV(a) × CV(u)
+M/M0 − 1 = Corr(a,u) × CV(a) × CV(u)
+           └────┬────┘  └─┬─┘  └─┬─┘
+        signal direction   │      └── price dispersion (u = 1/P)
+                           └───────── rule intensity (a)
 ```
 
-The gain is a product of three observable factors. In the real panel, the
+The sign of the product is the sign of the signal. In the real panel, the
 realised improvement and the factor product agree to **5.6e-16** (`t2_factors.csv`)
 — machine precision, not a fitted approximation. This identity is the reason
 the two studies can be compared at all: both are normalised to mean contribution
