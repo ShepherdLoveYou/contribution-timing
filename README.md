@@ -15,16 +15,25 @@
 
 A reproducible decomposition of contribution-timing rules against
 equal-weighted dollar-cost averaging, with the code and generated evidence for
-the SSRN working paper *Why Studies Disagree About Buying the Dip*. The paper's
-central claim is that Lo (2012) and Dong (2026) answer different questions
+the open-access paper *Why Studies Disagree About Buying the Dip*, released on
+GitHub. Its central claim is that Lo (2012) and Dong (2026) answer different questions
 because they assume different funding conventions: reallocating a fixed budget
 versus withholding cash until a drawdown trigger. A covariance identity
 separates the terminal-wealth gain into a reallocation term and a funding term,
 and this repository lets a reader reproduce every reported number from the
 committed CSVs.
 
+## Paper
+
+- **Open-access PDF (v0.2.0):** [contribution-timing-v0.2.0.pdf](https://github.com/ShepherdLoveYou/contribution-timing/releases/download/v0.2.0/contribution-timing-v0.2.0.pdf)
+- **Source manuscript:** [`paper/main.md`](paper/main.md) — every number is a token resolved from a committed CSV.
+- **Cite:** see [Citation](#citation); `CITATION.cff` is machine-readable.
+
+The SSRN submission was abandoned; GitHub is the publication venue.
+
 ## Contents
 
+- [Paper](#paper)
 - [What this is](#what-this-is)
 - [What the paper finds](#what-the-paper-finds)
 - [Install](#install)
@@ -222,7 +231,7 @@ contribution-timing/
 ├── results/                 # Tier-1 output (public-data reproducible)
 ├── results/tier2/           # Tier-2 output (committed evidence + figures)
 ├── data/                    # public sources only; EODHD panel is gitignored
-└── docs/                    # design, spec, plan, replication, SSRN fields
+└── docs/                    # design, spec, plan, replication, submission fields
 ```
 
 The call chain for a full rebuild is
@@ -255,7 +264,7 @@ records the commit that produced it. There is one P2 validation table per
 tree, `p2_validation.csv`. `tests/test_reproduce.py` checks that a fresh run
 matches the committed tables; `tests/test_paper.py` checks that every
 manuscript token resolves and that the PDF build is deterministic. Full
-walkthrough: `docs/replication.md`; SSRN form fields: `docs/submission.md`.
+walkthrough: `docs/replication.md`; archived submission fields: `docs/submission.md`.
 
 ## Verification
 
@@ -267,7 +276,7 @@ reproduction and the committed Tier-2 CSVs are enough.
 | Unit | `test_rules.py`, `test_decompose.py`, `test_funding.py`, `test_simulate.py` | Frozen estimators: P1 residual at machine precision, C1 win-rate invariance, seeded reproducibility |
 | Reproduction | `test_reproduce.py`, `test_layout.py` | A fresh Tier-1 run is byte-identical to the committed tables; Tier-1 and Tier-2 trees stay separate |
 | Manuscript claims | `test_manuscript_claims.py`, `test_paper.py` | Every empirical sentence in `paper/main.md` resolves from a CSV; falsified claims are blocked by name; the PDF builds with no unresolved `{{` token |
-| Release | `test_release_docs.py`, `test_tier2_evidence.py`, `test_verify_panel.py` | SSRN fields, CITATION version, the 72/72 fetch audit, and a single P2 source per tree |
+| Release | `test_release_docs.py`, `test_tier2_evidence.py`, `test_verify_panel.py` | submission metadata fields, CITATION version, the 72/72 fetch audit, and a single P2 source per tree |
 
 The manuscript-claim layer is the one that matters most. Whole-branch review
 caught two v0.1.0 robustness claims that had survived the data correction:

@@ -1,7 +1,9 @@
-# SSRN submission package
+# Archived submission package
 
-Every field the SSRN submission form asks for, in one place. The author fills
-the correspondence address; nothing else here needs editing at upload time.
+**Status: archived, not submitted.** The SSRN submission was abandoned on
+2026-12-03; the paper is open access on GitHub. These fields are kept for
+provenance. The author fills the correspondence address; nothing else here
+needs editing.
 
 ## Title
 

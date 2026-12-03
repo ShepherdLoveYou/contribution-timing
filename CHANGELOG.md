@@ -3,6 +3,13 @@
 All notable changes to this repository. Versions are tagged on
 `feat/decomposition-paper`.
 
+## Distribution — 2026-12-03
+
+The SSRN submission was abandoned. v0.2.0 is published as an open-access
+GitHub release with the manuscript PDF attached; the repository is public and
+`CITATION.cff` points to it. The archived SSRN form fields remain in
+`docs/submission.md` for provenance only.
+
 ## v0.2.0 — 2026-12-02
 
 Correction release. The evidence base is replaced and the v0.1.0 account of
