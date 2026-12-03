@@ -24,6 +24,63 @@ distribution; `data.py` and `cleaning.py` load and clean the two data tiers;
 number is typed by hand into the paper: each numeric token in `paper/main.md`
 is resolved from a CSV row.
 
+## What the paper finds
+
+The reconciliation is about *funding*, not about the signal. Both Lo (2012) and
+Dong (2026) buy more when prices are low. They disagree because they do different
+things with the money not spent today.
+
+| | Lo (2012) | Dong (2026) |
+|---|---|---|
+| Funding convention | A fixed budget is **reallocated** across dates | Extra capital is **withheld** in cash until a trigger |
+| Benchmark | Equal-weighted DCA on the same total budget | Equal-weighted DCA on the same total budget |
+| Published verdict | Contrarian rules win on roughly four fifths of paths | No rule beats monthly DCA |
+
+**P1 — the covariance identity.** For any contribution schedule a_i against
+prices P_i, writing u_i = 1/P_i for units bought per dollar, the terminal
+wealth ratio against equal-weighted DCA decomposes exactly:
+
+```
+M/M0 - 1 = Cov(a,u) / (mean(a) mean(u)) = Corr(a,u) × CV(a) × CV(u)
+```
+
+The gain is a product of three observable factors. In the real panel, the
+realised improvement and the factor product agree to **5.6e-16** (`t2_factors.csv`)
+— machine precision, not a fitted approximation. This identity is the reason
+the two studies can be compared at all: both are normalised to mean contribution
+one, so neither gains an advantage from spending more.
+
+**C1 — intensity does not move the win rate.** Because the sign of P1 is the
+sign of Corr(a,u), scaling a rule's intensity changes CV(a) and hence the
+*size* of the gain, but not its sign. The five seeded Monte Carlo blocks (S1–S5)
+show the win rate essentially flat across intensities. The pre-registered drift
+hypothesis — that positive drift would erode the gain — failed: as drift rises
+0 → 0.1, Corr falls 0.1457 → 0.0693 but CV(1/P) rises 0.3511 → 0.8307, so the
+product does not fall. See `results/tables/s1_drift.csv`.
+
+**P2 — the closed-form funding approximation is rejected.** The pre-specified
+stop condition of 0.20 relative error is breached by a wide margin: the maximum
+is **6.6147** (`results/tier2/tables/p2_validation.csv`). The paper therefore
+demotes the closed-form P2 expression to a heuristic and uses the exact discrete
+identity for every reported funding number. This is a real negative result, not
+a caveat.
+
+**The cross-section is small and sign-unstable.** Across the 54-series Tier-2
+panel, the median reallocation improvement is **0.0384**, with **50 positive**
+and **4 negative** series; the best is OIH at **0.1452** and the worst is KOSPI
+at **−0.0227** (`t1_series.csv`). Under the withholding regime the median
+funding effect is **−0.0037**, which at the median more than offsets the
+reallocation gain (`t4_funding.csv`). The dividend-adjusted robustness check
+reverses the sign for exactly one of 70 paired series (EEM), and changing the
+rule family to `continuous` flips the sign for 4 of 54 series — including KOSPI
+(`t2b_dividend.csv`, `t3_families.csv`). These are measured facts, not
+qualifications.
+
+The conclusion is conditional, not promotional: *when capital is reallocated,
+the gain follows the signal; when capital is withheld, the funding term dominates
+in the ranges studied.* The paper does not claim a new strategy or a new negative
+result — it states which published conclusion follows from which assumption.
+
 ## Install
 
 ```bash
@@ -56,6 +113,80 @@ The vendor licence forbids redistribution, so Tier-2 prices are fetched rather
 than shipped. See `data/README.md` for sources, the price-only convention and
 the known bad series.
 
+## Evidence map
+
+Every number in the paper comes from one of the CSVs below. The prefix tells
+you which block it belongs to: **T** = empirical table, **F** = figure,
+**S** = seeded simulation, **t0** = input audit.
+
+### Tables
+
+| File | What it holds | Paper section |
+|---|---|---|
+| `t0_fetch.csv` | One row per universe symbol: status, first/last date, row count, byte size | §5 data audit |
+| `t0_cleaning.csv` | Every symbol's keep/drop decision with the recorded reason | §5 data audit |
+| `t1_series.csv` | The 54-series cross-section: years, p, corr, CV(a), CV(u), improvement, flag | §6, Table T1 |
+| `t2_factors.csv` | Realised improvement vs the P1 factor product and its residual | §3.1, Table T2 |
+| `t2b_dividend.csv` | Price-only vs dividend-adjusted pairs for the 70 symbols with both | §6, Table T2b |
+| `t3_families.csv` | All 54 series under the five rule families (mild, r2, lo2012, aggressive, continuous) | §6, Table T3 |
+| `t4_funding.csv` | Reallocate / defer / withhold regimes, the exact-vs-approximate P2 comparison | §4, Table T4 |
+| `t5_windows.csv` | Alternative moving-average windows and their improvements | §6, Table T5 |
+| `t6_placebo.csv` | Random-trigger placebo distribution | §6, Table T6 |
+| `t7_predictor.csv` | Corr(a,u) measured before the trigger, as a predictor of the gain | §6, Table T7 |
+| `p2_validation.csv` | Exact simulation vs closed-form P2, with relative errors | §4, P2 stop condition |
+| `s1.csv` … `s5.csv` | The five seeded Monte Carlo blocks S1–S5 | §3, C1 corollary |
+| `s1_drift.csv` | The failed drift hypothesis: Corr and CV(1/P) across drift 0 → 0.1 | Appendix C |
+
+The audit tables (`t0_*`) live in both `results/tables/` and `results/tier2/tables/`
+as byte-identical copies; a test fails if they drift apart.
+
+### Figures
+
+| File | Shows |
+|---|---|
+| `f1.pdf` / `f1.png` | The P1 decomposition on the flagship series |
+| `f2.pdf` / `f2.png` | Win rate against contribution intensity (C1) |
+| `f3.pdf` / `f3.png` | The three funding regimes and the P2 failure |
+| `f4.pdf` / `f4.png` | The dedicated case panel (QQQ, KS11, N225) outside the cross-section |
+
+Each figure is written as both PDF and PNG by a single call to `ct.figures._save`,
+so the two formats cannot disagree. The PDFs are embedded in `paper/main.pdf`.
+
+## Code map
+
+```
+contribution-timing/
+├── src/ct/                  # the library — frozen estimators live here
+│   ├── decompose.py         # P1 identity and C1 sign corollary
+│   ├── rules.py             # five mean-normalised contribution schedules
+│   ├── funding.py           # reallocate / defer / withhold; exact vs P2
+│   ├── simulate.py          # seeded blocks S1–S5
+│   ├── placebo.py           # random-trigger distribution
+│   ├── data.py              # Tier-1/Tier-2 loaders; Shiller merge
+│   ├── cleaning.py          # de-duplication and extreme-ratio screen
+│   ├── empirical.py         # tables T1–T7, F4 case panel
+│   ├── figures.py           # figures F1–F4 (PDF + PNG)
+│   ├── paths.py             # default output tree per tier
+│   └── types.py             # Panel, Config, frozen dataclasses
+├── scripts/
+│   ├── fetch_eodhd.py       # 72-symbol fetch, 6 workers, retry on 429/5xx
+│   ├── verify_panel.py      # builds t0_fetch.csv from the fetched JSON
+│   ├── run_all.py           # one command: all tables, figures, manifest
+│   ├── make_paper.py        # CSV tokens → paper/main.pdf (ReportLab)
+│   └── make_paper_assets.py # CSVs → paper/tables/*.tex (LaTeX fragments)
+├── tests/                   # one file per module, plus claim/reproduction gates
+├── paper/main.md            # manuscript; every number is a {{token}}
+├── results/                 # Tier-1 output (public-data reproducible)
+├── results/tier2/           # Tier-2 output (committed evidence + figures)
+├── data/                    # public sources only; EODHD panel is gitignored
+└── docs/                    # design, spec, plan, replication, SSRN fields
+```
+
+The call chain for a full rebuild is
+`fetch_eodhd.py → verify_panel.py → run_all.py → make_paper.py`. Estimator code
+in `src/ct/` is frozen: the v0.2.0 correction changed inputs and prose, not
+the mathematics.
+
 ## Reproducing
 
 ```bash
@@ -82,6 +213,39 @@ tree, `p2_validation.csv`. `tests/test_reproduce.py` checks that a fresh run
 matches the committed tables; `tests/test_paper.py` checks that every
 manuscript token resolves and that the PDF build is deterministic. Full
 walkthrough: `docs/replication.md`; SSRN form fields: `docs/submission.md`.
+
+## Verification
+
+The suite has 144 tests in four layers. They run without a token — Tier-1
+reproduction and the committed Tier-2 CSVs are enough.
+
+| Layer | Representative tests | What it guards |
+|---|---|---|
+| Unit | `test_rules.py`, `test_decompose.py`, `test_funding.py`, `test_simulate.py` | Frozen estimators: P1 residual at machine precision, C1 win-rate invariance, seeded reproducibility |
+| Reproduction | `test_reproduce.py`, `test_layout.py` | A fresh Tier-1 run is byte-identical to the committed tables; Tier-1 and Tier-2 trees stay separate |
+| Manuscript claims | `test_manuscript_claims.py`, `test_paper.py` | Every empirical sentence in `paper/main.md` resolves from a CSV; falsified claims are blocked by name; the PDF builds with no unresolved `{{` token |
+| Release | `test_release_docs.py`, `test_tier2_evidence.py`, `test_verify_panel.py` | SSRN fields, CITATION version, the 72/72 fetch audit, and a single P2 source per tree |
+
+The manuscript-claim layer is the one that matters most. Whole-branch review
+caught two v0.1.0 robustness claims that had survived the data correction:
+"the sign does not flip" and "the sign pattern is unchanged" were both false in
+the 54-series panel, and were fixed before the final v0.2.0 tag. Today
+`tests/test_manuscript_claims.py` derives its expected numbers from
+the CSVs at test time, so a data change that breaks a prose claim fails the
+suite rather than reaching a referee.
+
+`.github/workflows/verify.yml` runs the claim layer and then the full suite on
+every push and pull request, on Ubuntu with Python 3.11. `.gitattributes` forces
+LF on text artifacts: without it, a Windows checkout with `core.autocrlf=auto`
+would turn the byte-for-byte reproduction test into a false failure on CI.
+
+To run the same gates locally:
+
+```bash
+python -m pytest -q                                   # all 144
+python -m pytest -q tests/test_manuscript_claims.py tests/test_paper.py \
+                     tests/test_release_docs.py tests/test_tier2_evidence.py
+```
 
 ## Citation
 
